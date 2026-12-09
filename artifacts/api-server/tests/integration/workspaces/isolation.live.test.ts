@@ -11,7 +11,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import request from "supertest";
 import type { Express } from "express";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
-import { encryptToken } from "../../../src/utils/crypto.js";
+import { decryptToken, encryptToken } from "../../../src/utils/crypto.js";
+import { YouTubeProvider } from "../../../src/services/YouTubeProvider.js";
+import { MetaProvider } from "../../../src/services/MetaProvider.js";
+import { TikTokProvider } from "../../../src/services/TikTokProvider.js";
+import { TwitterProvider } from "../../../src/services/TwitterProvider.js";
 import { cacheDelByPattern } from "../../../src/services/RedisClient.js";
 import { bearerForUser } from "../../utils/auth-headers.js";
 import { listMountedRoutes } from "../../utils/route-inventory.js";
@@ -76,11 +80,104 @@ const EXCLUDED: RegExp[] = [
   /^\/oauth-credentials(\/|$)/,
 ];
 
+/** Workspace-scoped mutating routes ("METHOD path"). A new one must be classified here (or in EXCLUDED_MUTATIONS). */
+const EXPECTED_DATA_MUTATIONS = [
+  "DELETE /alerts/rules/:id",
+  "DELETE /scheduler/schedules/:id",
+  "PATCH /alerts/rules/:id/toggle",
+  "PATCH /scheduler/schedules/:id/toggle",
+  "POST /alerts/rules",
+  "POST /alerts/test",
+  "POST /auth/:platform/disconnect",
+  "POST /auth/connect-nonce",
+  "POST /auth/facebook/connect",
+  "POST /auth/instagram/connect",
+  "POST /auth/youtube/connect",
+  "POST /fetch-metadata",
+  "POST /metadata/sync",
+  "POST /scheduler/schedules",
+];
+
+/** Mutations that are not workspace data (auth, webhooks, workspace/invite admin, global credentials). */
+const EXCLUDED_MUTATIONS: RegExp[] = [
+  /^POST \/auth\/(register|login|google)$/,
+  /^POST \/webhooks(\/|$)/,
+  /^[A-Z]+ \/workspaces(\/|$)/,
+  /^[A-Z]+ \/invites(\/|$)/,
+  /^[A-Z]+ \/oauth-credentials(\/|$)/,
+];
+
 const QUERY: Record<string, string> = {
   "/comparator": "?platforms=youtube,instagram",
 };
 
+const PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
+const SCOPE = "openid yt-analytics tweet.read video.list";
+
 const concrete = (p: string) => p.replace(/:[A-Za-z]+/g, "x") + (QUERY[p] ?? "");
+
+/**
+ * Provider calls are stubbed at the class level (no HTTP) and answer per the
+ * workspace owning the decrypted access token: text fields carry "A-only"/"B-only",
+ * numeric metrics carry 9100001 (A) / 8200002 (B), so any cross-workspace leak
+ * through a success path or a cache entry shows up in the body.
+ */
+const tagOf = (enc: string): "A-only" | "B-only" => (decryptToken(enc).startsWith("A-only") ? "A-only" : "B-only");
+const numOf = (enc: string) => (tagOf(enc) === "A-only" ? 9100001 : 8200002);
+const NOW = "2026-01-01T00:00:00.000Z";
+
+function normalized(platform: string, enc: string) {
+  const n = numOf(enc);
+  return {
+    platform, followers: n + 1, totalViews: n, engagementRate: 5, reach: 10, impressions: 10,
+    ctr: 1, watchTimeMinutes: 1, postsCount: 3, periodDays: 28, lastUpdated: NOW,
+  };
+}
+
+function installProviderStubs() {
+  const yt = YouTubeProvider.prototype;
+  vi.spyOn(yt, "getChannelStats").mockImplementation(async (enc) => ({
+    channelId: tagOf(enc), title: tagOf(enc), subscribers: numOf(enc), totalViews: numOf(enc), videoCount: 3, fetchedAt: NOW,
+  }));
+  vi.spyOn(yt, "getChannelAnalytics").mockImplementation(async (enc) => ({
+    available: true, periodDays: 28, views: numOf(enc), watchTimeMinutes: 1, averageViewDuration: 1, likes: 1,
+    dislikes: 0, comments: 1, shares: 1, subscribersGained: 1, subscribersLost: 0, thumbnailImpressions: 1, thumbnailCtr: 0.1,
+  }));
+  vi.spyOn(yt, "getNormalizedMetrics").mockImplementation(async (enc) => normalized("youtube", enc));
+  vi.spyOn(yt, "getRecentEngagement").mockImplementation(async (enc) => ({
+    videos: [{ videoId: "x", title: tagOf(enc), views: numOf(enc), likes: 1, comments: 1, publishedAt: NOW }],
+    totalEngagement: 2, averageEngagementRate: 1,
+  }));
+
+  const meta = MetaProvider.prototype;
+  vi.spyOn(meta, "getInstagramNormalizedMetrics").mockImplementation(async (enc) => normalized("instagram", enc));
+  vi.spyOn(meta, "getFacebookNormalizedMetrics").mockImplementation(async (enc) => normalized("facebook", enc));
+  vi.spyOn(meta, "getInstagramProfileBasics").mockImplementation(async (enc) => ({ followers: numOf(enc), mediaCount: 3 }));
+  const posts = (platform: "facebook" | "instagram") => async (enc: string) => ({
+    posts: [{ postId: "x", platform, caption: tagOf(enc), likes: 1, comments: 1, shares: 1, reach: 1, publishedAt: NOW }],
+    totalEngagement: 2, averageEngagementRate: 1,
+  });
+  vi.spyOn(meta, "getInstagramRecentEngagement").mockImplementation(posts("instagram"));
+  vi.spyOn(meta, "getFacebookRecentEngagement").mockImplementation(posts("facebook"));
+
+  const tt = TikTokProvider.prototype;
+  vi.spyOn(tt, "getNormalizedMetrics").mockImplementation(async (enc) => normalized("tiktok", enc));
+  vi.spyOn(tt, "getUserInfo").mockImplementation(async (enc) => ({
+    openId: tagOf(enc), username: tagOf(enc), displayName: tagOf(enc), followerCount: numOf(enc), followingCount: 1, likesCount: 1, videoCount: 1,
+  }));
+  vi.spyOn(tt, "getRecentVideos").mockImplementation(async (enc) => [
+    { id: "x", title: tagOf(enc), viewCount: numOf(enc), likeCount: 1, commentCount: 1, shareCount: 1, createTime: NOW },
+  ]);
+
+  const tw = TwitterProvider.prototype;
+  vi.spyOn(tw, "getNormalizedMetrics").mockImplementation(async (enc) => normalized("twitter", enc));
+  vi.spyOn(tw, "getUserInfo").mockImplementation(async (enc) => ({
+    id: "x", username: tagOf(enc), name: tagOf(enc), followersCount: numOf(enc), followingCount: 1, tweetCount: 1, listedCount: 1,
+  }));
+  vi.spyOn(tw, "getRecentTweets").mockImplementation(async (enc) => [
+    { id: "x", text: tagOf(enc), createdAt: NOW, impressionCount: 1, likeCount: 1, retweetCount: 1, replyCount: 1, quoteCount: 1, bookmarkCount: 1 },
+  ]);
+}
 
 describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", () => {
   let app: Express;
@@ -103,6 +200,8 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
   });
 
   beforeEach(async () => {
+    // integration-setup restores all mocks after each test, so re-install per test.
+    installProviderStubs();
     await handle.pool.query("TRUNCATE TABLE workspaces, users CASCADE");
     await cacheDelByPattern("ws:");
     const s = await import("@workspace/db");
@@ -124,13 +223,13 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
       ["ws-a", "A-only", "ua", 1000],
       ["ws-b", "B-only", "ub", 7],
     ] as const) {
-      for (const platform of ["youtube", "instagram"]) {
+      for (const platform of PLATFORMS) {
         await db.insert(s.tokensTable).values({
           workspaceId: ws,
           platform,
           accountName: `${tag} ${platform}`,
           accessToken: encryptToken(`${tag}-${platform}-token`),
-          scope: "openid",
+          scope: SCOPE,
           connected: true,
         });
       }
@@ -203,6 +302,12 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
       const data = [...new Set(gets.filter((p) => !EXCLUDED.some((re) => re.test(p))))].sort();
       // Fails when a new GET appears that is neither excluded nor in the expected list.
       expect(data).toEqual([...EXPECTED_DATA_GETS].sort());
+
+      const muts = routes
+        .filter((r) => r.method !== "GET")
+        .map((r) => `${r.method} ${r.path}`)
+        .filter((k) => !EXCLUDED_MUTATIONS.some((re) => re.test(k)));
+      expect([...new Set(muts)].sort()).toEqual([...EXPECTED_DATA_MUTATIONS].sort());
     });
   });
 
@@ -227,7 +332,7 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
       }
     }, 120_000);
 
-    it("sanity: A's own listings do return A-only data", async () => {
+    it("sanity: A's own routes return A-only data (DB and provider success paths)", async () => {
       const rules = await asA().get("/api/alerts/rules");
       expect(rules.body.items.map((r: { name: string }) => r.name)).toEqual(["A-only"]);
       const hist = await asA().get("/api/fetch-metadata/history");
@@ -236,40 +341,60 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
       expect(JSON.stringify(sched.body)).toContain("A-only-platform");
       const recent = await asA().get("/api/dashboard/recent-metadata");
       expect(JSON.stringify(recent.body)).toContain("A-only");
-    });
+      for (const p of [
+        "/youtube/channel", "/youtube/videos", "/instagram/media", "/facebook/posts",
+        "/tiktok/profile", "/tiktok/videos", "/twitter/profile", "/twitter/tweets",
+      ]) {
+        const r = await asA().get(`/api${p}`);
+        expect(r.status, p + JSON.stringify(r.body)).toBe(200);
+        expect(JSON.stringify(r.body), p).toContain("A-only");
+      }
+    }, 120_000);
   });
 
   describe("cache", () => {
-    it("B does not see A's cached /dashboard/summary and /comparator", async () => {
-      const installed = installFetchMock({
-        routes: [{ match: () => true, respond: () => ({ status: 500, body: {} }) }],
-      });
-      try {
-        const cmp = "/api/comparator?platforms=youtube,instagram";
-        const sumA = await asA().get("/api/dashboard/summary");
-        const cmpA = await asA().get(cmp);
-        expect(sumA.status).toBe(200);
-        expect(cmpA.status).toBe(200);
+    const CACHED = [
+      "/youtube/analytics", "/instagram/analytics", "/facebook/analytics",
+      "/tiktok/analytics", "/twitter/analytics", "/dashboard/summary",
+    ];
 
-        const sumB = await asB().get("/api/dashboard/summary");
-        const cmpB = await asB().get(cmp);
-        expect(sumB.headers["x-cache"]).toBe("MISS");
-        expect(cmpB.headers["x-cache"]).toBe("MISS");
+    it("warm as A, read as B: B sees only its own data and never a cache HIT from A (provider-backed routes)", async () => {
+      for (const path of CACHED) {
+        const a = await asA().get(`/api${path}`);
+        expect(a.status, `${path} as A`).toBe(200);
+        expect(a.headers["x-cache"], `${path} A warm`).toBe("MISS");
+        const aText = JSON.stringify(a.body);
+        expect(aText, `${path} A has its marker`).toContain("9100001");
+        expect(aText, `${path} A has no B marker`).not.toContain("8200002");
 
-        // B's cold-cache result is the reference; it must differ from A's where data differs.
-        await cacheDelByPattern("ws:");
-        const sumB2 = await asB().get("/api/dashboard/summary");
-        const cmpB2 = await asB().get(cmp);
-        const { lastSyncAt: _a, ...sumBRest } = sumB.body;
-        const { lastSyncAt: _b, ...sumB2Rest } = sumB2.body;
-        expect(sumBRest).toEqual(sumB2Rest);
-        expect(cmpB.body).toEqual(cmpB2.body);
-        expect(JSON.stringify(cmpA.body)).not.toEqual(JSON.stringify(cmpB.body));
-        expect(JSON.stringify(cmpB.body)).not.toContain("A-only");
-        expect(JSON.stringify(sumB.body)).not.toContain("A-only");
-      } finally {
-        installed.restore();
+        const b = await asB().get(`/api${path}`);
+        expect(b.status, `${path} as B`).toBe(200);
+        expect(b.headers["x-cache"], `${path} B must not hit A's cache`).not.toBe("HIT");
+        const bText = JSON.stringify(b.body);
+        expect(bText, `${path} B has its marker`).toContain("8200002");
+        expect(bText, `${path} B has no A marker`).not.toContain("9100001");
+        expect(bText).not.toContain("A-only");
+
+        // A's own repeat is served from A's cache entry, still A's data.
+        const a2 = await asA().get(`/api${path}`);
+        expect(a2.headers["x-cache"], `${path} A repeat`).toBe("HIT");
+        expect(JSON.stringify(a2.body)).not.toContain("8200002");
       }
+      const yt = await asB().get("/api/youtube/analytics");
+      expect(JSON.stringify(yt.body)).toContain("B-only"); // topContent title
+    }, 120_000);
+
+    it("B does not see A's cached /comparator", async () => {
+      const cmp = "/api/comparator?platforms=youtube,instagram";
+      const cmpA = await asA().get(cmp);
+      expect(cmpA.status).toBe(200);
+      const cmpB = await asB().get(cmp);
+      expect(cmpB.headers["x-cache"]).toBe("MISS");
+      await cacheDelByPattern("ws:");
+      const cmpB2 = await asB().get(cmp);
+      expect(cmpB.body).toEqual(cmpB2.body);
+      expect(JSON.stringify(cmpA.body)).not.toEqual(JSON.stringify(cmpB.body));
+      expect(JSON.stringify(cmpB.body)).not.toContain("A-only");
     });
   });
 
