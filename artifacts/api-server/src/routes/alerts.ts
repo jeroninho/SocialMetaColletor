@@ -113,8 +113,13 @@ router.delete("/alerts/rules/:id", requireRole("editor"), async (req, res) => {
   const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
-    await db.delete(alertRulesTable)
-      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.workspaceId, workspaceId)));
+    const deleted = await db.delete(alertRulesTable)
+      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.workspaceId, workspaceId)))
+      .returning({ id: alertRulesTable.id });
+    if (deleted.length === 0) {
+      res.status(404).json({ error: "Rule not found" });
+      return;
+    }
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: "Failed to delete rule" });
