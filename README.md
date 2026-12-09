@@ -212,8 +212,8 @@ cd social-meta-collector
 # 2. Instale dependências
 pnpm install
 
-# 3. Configure variáveis de ambiente no shell ou em um arquivo .env não versionado
-#    Defina DATABASE_URL, JWT_SECRET, TOKEN_SECRET e APP_BASE_URL
+# 3. Copie .env.example para .env (na raiz) e preencha DATABASE_URL, JWT_SECRET e TOKEN_SECRET
+#    O backend e o comando de criar tabelas leem o .env automaticamente
 
 # 4. Crie as tabelas no banco
 pnpm --filter @workspace/db run push

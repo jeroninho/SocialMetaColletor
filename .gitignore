@@ -48,3 +48,8 @@ Thumbs.db
 .cache/
 .local/
 artifacts/*/coverage/
+
+# local environment (secrets)
+.env
+.env.*
+!.env.example
