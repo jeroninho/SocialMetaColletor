@@ -18,6 +18,7 @@ Gerenciar múltiplas redes sociais significa alternar entre apps, planilhas e pa
 - Página de relatórios com gráficos de linha, barra e pizza (com abas)
 - Buscador universal de metadados via URL com histórico
 - Autenticação de usuários (registro + login com JWT)
+- Workspaces multi-tenant com papéis (owner/editor/viewer) e convites por link
 - Sincronização assíncrona via fila de jobs (BullMQ + Redis)
 - Cache de respostas do dashboard com Redis (TTL configurável)
 - Webhooks para eventos Meta (Facebook / Instagram)
@@ -178,6 +179,40 @@ Use o endpoint `GET /api/auth/config` para obter as URIs exatas com o domínio a
 
 ---
 
+## Workspaces
+
+Todos os dados (conexões OAuth, cache, sincronização e métricas) pertencem a um **workspace**, não diretamente ao usuário. Um usuário pode participar de vários workspaces e alternar entre eles pelo seletor no frontend, que envia o header `X-Workspace-Id` em cada requisição. Não há dados de exemplo: um workspace novo começa vazio até que uma plataforma seja conectada.
+
+| Papel | Permissões |
+|-------|------------|
+| `owner` | Tudo: renomear/excluir o workspace, gerenciar membros e convites, conectar e desconectar plataformas |
+| `editor` | Conectar/desconectar plataformas e sincronizar dados |
+| `viewer` | Somente leitura (dashboard, relatórios) |
+
+**Convites:** o `owner` gera um link de convite em *Membros* (`POST /api/workspaces/:id/invites`) com o papel desejado. O link usa `APP_BASE_URL` como origem (ex: `https://app.example.com/convite/<token>`); quem abrir o link, logado, entra no workspace com o papel definido (`POST /api/invites/:token/accept`). Convites pendentes podem ser revogados pelo `owner`.
+
+---
+
+## Migrations do banco
+
+O schema é versionado em `lib/db/migrations` (Drizzle).
+
+```bash
+# Banco novo
+pnpm --filter @workspace/db run migrate
+
+# Banco criado antes via `push`: marque o estado atual como baseline UMA vez, depois rode o migrate
+pnpm --filter @workspace/db run mark-baseline
+pnpm --filter @workspace/db run migrate
+
+# Após alterar o schema em lib/db/src/schema, gere uma nova migration e revise o SQL
+pnpm --filter @workspace/db run generate
+```
+
+`push` continua disponível apenas para desenvolvimento local.
+
+---
+
 ## Stack Técnica
 
 **Backend**
@@ -267,6 +302,10 @@ pnpm --filter @workspace/api-server run test:e2e          # ~3 multi-route flows
 
 # Schema regression on the shared db package
 pnpm --filter @workspace/db test
+
+# Integration tests against the real database (DATABASE_URL from the root .env).
+# Each run uses isolated temporary schemas, so existing data is not touched.
+pnpm --filter @workspace/api-server run test:live
 
 # Browser-driven E2E (requires `playwright install` once)
 pnpm --filter @workspace/playwright-e2e exec playwright install --with-deps chromium
