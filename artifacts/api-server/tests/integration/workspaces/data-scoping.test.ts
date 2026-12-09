@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Express } from "express";
-import { chainOf, deleteChain, insertChain } from "../../utils/db-chain.js";
+import { chainOf, insertChain } from "../../utils/db-chain.js";
 import { asMember } from "../../utils/auth-headers.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
+import { activeTimers } from "../../../src/routes/scheduler.js";
 import { cacheGet, cacheSet } from "../../../src/services/RedisClient.js";
 
 /**
@@ -15,6 +16,7 @@ const state = {
   inserted: [] as Record<string, unknown>[],
   deleted: 0,
   rows: [] as Record<string, unknown>[],
+  deleteReturns: [] as Record<string, unknown>[],
 };
 
 vi.mock("@workspace/db", async () => {
@@ -29,7 +31,15 @@ vi.mock("@workspace/db", async () => {
     db: {
       select: () => chainOf(state.rows),
       insert,
-      delete: () => deleteChain(() => { state.deleted++; }),
+      delete: () => ({
+        where: () => {
+          state.deleted++;
+          return {
+            then: (ok: (v: undefined) => unknown) => Promise.resolve(undefined).then(ok),
+            returning: async () => state.deleteReturns,
+          };
+        },
+      }),
       transaction: async (fn: (tx: unknown) => Promise<void>) =>
         fn({
           execute: async () => undefined,
@@ -52,6 +62,7 @@ beforeEach(() => {
   state.inserted = [];
   state.deleted = 0;
   state.rows = [];
+  state.deleteReturns = [];
 });
 
 afterAll(() => vi.restoreAllMocks());
@@ -103,6 +114,32 @@ describe("scheduler: roles and workspace ownership", () => {
     expect(res.status).toBe(201);
     expect(state.inserted[0]).toMatchObject({ workspaceId: "ws-test-1", createdBy: "user-1", platforms: "youtube" });
     vi.clearAllTimers();
+  });
+});
+
+describe("scheduler: cross-workspace delete", () => {
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+  it("404s and keeps the owning workspace's timer when another workspace deletes its schedule id", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const created = await asMember(app, { role: "editor", workspaceId: "ws-test-1" })
+      .post("/api/scheduler/schedules").send({ platforms: ["youtube"], intervalMinutes: 30 });
+    expect(created.status).toBe(201);
+    const id = created.body.id as number;
+    expect(activeTimers.has(id)).toBe(true);
+
+    state.deleteReturns = []; // scoped delete matches nothing for ws-test-2
+    const res = await asMember(app, { role: "editor", workspaceId: "ws-test-2", userId: "user-2" })
+      .delete(`/api/scheduler/schedules/${id}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("Schedule not found");
+    expect(activeTimers.has(id)).toBe(true);
+
+    state.deleteReturns = [{ id }]; // owner workspace matches the row
+    const own = await asMember(app, { role: "editor", workspaceId: "ws-test-1" })
+      .delete(`/api/scheduler/schedules/${id}`);
+    expect(own.status).toBe(200);
+    expect(activeTimers.has(id)).toBe(false);
   });
 });
 

@@ -80,7 +80,9 @@ describe("GET /api/instagram/profile", () => {
     installed.restore();
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("myhandle");
-    expect(res.body.mediaCount).toBe(2);
+    // Total media_count of the account (12), not the 28-day post count; followers unknown without the insights scope.
+    expect(res.body.mediaCount).toBe(12);
+    expect(res.body.followersCount).toBeNull();
   });
 });
 

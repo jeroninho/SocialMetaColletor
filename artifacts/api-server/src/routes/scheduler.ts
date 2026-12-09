@@ -5,7 +5,7 @@ import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
 
-const activeTimers = new Map<number, NodeJS.Timeout>();
+export const activeTimers = new Map<number, NodeJS.Timeout>();
 
 const VALID_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
 const MAX_INTERVAL = 1440;
@@ -177,6 +177,10 @@ router.patch("/scheduler/schedules/:id/toggle", requireRole("editor"), async (re
     const [updated] = await db.update(syncSchedulesTable).set({ enabled: newEnabled })
       .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
       .returning();
+    if (!updated) {
+      res.status(404).json({ error: "Schedule not found" });
+      return;
+    }
 
     if (newEnabled) {
       scheduleSync(id, existing[0].intervalMinutes, existing[0].platforms.split(","));
@@ -194,9 +198,15 @@ router.delete("/scheduler/schedules/:id", requireRole("editor"), async (req, res
   const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
+    // Scoped delete first: the in-process timer is only stopped when this workspace owned the row.
+    const deleted = await db.delete(syncSchedulesTable)
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
+      .returning({ id: syncSchedulesTable.id });
+    if (deleted.length === 0) {
+      res.status(404).json({ error: "Schedule not found" });
+      return;
+    }
     clearSchedule(id);
-    await db.delete(syncSchedulesTable)
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)));
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: "Failed to delete schedule" });

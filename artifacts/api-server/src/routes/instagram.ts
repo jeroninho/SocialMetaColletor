@@ -21,12 +21,13 @@ router.get("/instagram/profile", async (req, res) => {
   if (!token) return;
 
   try {
-    const normalized = await meta.getInstagramNormalizedMetrics(token.accessToken, token.scope, 28);
+    const basics = await meta.getInstagramProfileBasics(token.accessToken, token.scope);
     res.json({
       platform: "instagram",
       username: token.accountName,
-      followersCount: normalized.followers,
-      mediaCount: normalized.postsCount,
+      // null = unknown (e.g. token without the insights scope), never an invented 0.
+      followersCount: basics.followers,
+      mediaCount: basics.mediaCount,
     });
   } catch (err) {
     upstreamError(res, err, "Failed to fetch Instagram profile.");

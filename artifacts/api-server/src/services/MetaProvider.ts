@@ -237,6 +237,43 @@ export class MetaProvider {
     };
   }
 
+  /**
+   * Profile numbers that are actually known. `followers` is null unless the
+   * Business/Insights lookup succeeded; `mediaCount` is the account's total media.
+   */
+  async getInstagramProfileBasics(
+    encryptedToken: string,
+    scope: string | null,
+  ): Promise<{ followers: number | null; mediaCount: number | null }> {
+    const token = this.getAccessToken(encryptedToken);
+    const meRes = await httpGet<{ media_count?: number }>("https://graph.instagram.com/me", {
+      params: { access_token: token, fields: "id,username,account_type,media_count" },
+      timeoutMs: 8000,
+    });
+    let followers: number | null = null;
+    let mediaCount: number | null = meRes.data.media_count ?? null;
+    if (this.hasInstagramInsightsScope(scope)) {
+      try {
+        const accountsRes = await httpGet<{ data?: Array<{ instagram_business_account?: { id?: string } }> }>(`${this.graphBase}/me/accounts`, {
+          params: { access_token: token, fields: "id,instagram_business_account" },
+          timeoutMs: 8000,
+        });
+        const igId = accountsRes.data.data?.[0]?.instagram_business_account?.id;
+        if (igId) {
+          const igRes = await httpGet<{ followers_count?: number; media_count?: number }>(`${this.graphBase}/${igId}`, {
+            params: { access_token: token, fields: "id,followers_count,media_count" },
+            timeoutMs: 8000,
+          });
+          followers = igRes.data.followers_count ?? null;
+          mediaCount = igRes.data.media_count ?? mediaCount;
+        }
+      } catch {
+        // followers stay unknown (null)
+      }
+    }
+    return { followers, mediaCount };
+  }
+
   async getFacebookRecentEngagement(encryptedToken: string, limit = 5): Promise<RecentEngagement> {
     const token = this.getAccessToken(encryptedToken);
     const response = await httpGet<{ data?: unknown[] }>(`${this.graphBase}/me/posts`, {
