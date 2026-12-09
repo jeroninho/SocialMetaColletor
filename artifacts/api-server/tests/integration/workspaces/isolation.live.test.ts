@@ -241,6 +241,7 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
           contentId: `${tag}-${n}`,
           title: tag,
           views: base * n,
+          likes: base * n,
         })),
       );
       const [rule] = await db
@@ -383,6 +384,35 @@ describe.skipIf(!liveAvailable)("cross-workspace isolation — live Postgres", (
       const yt = await asB().get("/api/youtube/analytics");
       expect(JSON.stringify(yt.body)).toContain("B-only"); // topContent title
     }, 120_000);
+
+    it("warm as A, read as B: /dashboard/engagement-trends and /dashboard/recent-metadata", async () => {
+      const day = (body: { dataPoints: Array<Record<string, unknown>> }) => body.dataPoints.at(-1)!;
+
+      const tA = await asA().get("/api/dashboard/engagement-trends");
+      expect(tA.status).toBe(200);
+      expect(tA.headers["x-cache"]).toBe("MISS");
+      expect(day(tA.body).youtube).toBe(6000); // 1000 + 2000 + 3000 likes, A only
+      const tB = await asB().get("/api/dashboard/engagement-trends");
+      expect(tB.status).toBe(200);
+      expect(tB.headers["x-cache"], "B must not hit A's trends cache").not.toBe("HIT");
+      expect(day(tB.body).youtube).toBe(42); // 7 + 14 + 21 likes, B only
+      const tA2 = await asA().get("/api/dashboard/engagement-trends");
+      expect(tA2.headers["x-cache"]).toBe("HIT");
+      expect(day(tA2.body).youtube).toBe(6000);
+
+      const rA = await asA().get("/api/dashboard/recent-metadata?limit=10");
+      expect(rA.status).toBe(200);
+      expect(rA.headers["x-cache"]).toBe("MISS");
+      expect(JSON.stringify(rA.body)).toContain("A-only");
+      const rB = await asB().get("/api/dashboard/recent-metadata?limit=10");
+      expect(rB.status).toBe(200);
+      expect(rB.headers["x-cache"], "B must not hit A's recent cache").not.toBe("HIT");
+      expect(JSON.stringify(rB.body)).toContain("B-only");
+      expect(JSON.stringify(rB.body)).not.toContain("A-only");
+      const rA2 = await asA().get("/api/dashboard/recent-metadata?limit=10");
+      expect(rA2.headers["x-cache"]).toBe("HIT");
+      expect(JSON.stringify(rA2.body)).not.toContain("B-only");
+    });
 
     it("B does not see A's cached /comparator", async () => {
       const cmp = "/api/comparator?platforms=youtube,instagram";

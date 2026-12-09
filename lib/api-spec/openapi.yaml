@@ -1087,34 +1087,34 @@ components:
           type: integer
           description: Period in days the analytics metrics cover
         watchTimeMinutes:
-          type: integer
+          type: [integer, "null"]
           description: Total minutes watched in period (Analytics API)
         averageViewDuration:
-          type: number
+          type: [number, "null"]
           description: Average view duration in seconds (Analytics API)
         thumbnailImpressions:
-          type: integer
+          type: [integer, "null"]
           description: Total thumbnail impressions in period (Analytics API)
         thumbnailCtr:
-          type: number
+          type: [number, "null"]
           description: Click-through rate on thumbnails (0..1) in period (Analytics API)
         subscribersGained:
-          type: integer
+          type: [integer, "null"]
           description: Subscribers gained in period (Analytics API)
         subscribersLost:
-          type: integer
+          type: [integer, "null"]
           description: Subscribers lost in period (Analytics API)
         viewsInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Views accumulated within the period (Analytics API)
         likesInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Likes within the period (Analytics API)
         commentsInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Comments within the period (Analytics API)
         sharesInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Shares within the period (Analytics API)
       required:
         - id
@@ -1296,21 +1296,21 @@ components:
         platform:
           type: string
         totalContent:
-          type: integer
+          type: [integer, "null"]
         totalViews:
-          type: integer
+          type: [integer, "null"]
         totalLikes:
-          type: integer
+          type: [integer, "null"]
         totalComments:
-          type: integer
+          type: [integer, "null"]
         totalShares:
-          type: integer
+          type: [integer, "null"]
         averageEngagementRate:
-          type: number
+          type: [number, "null"]
         followerCount:
-          type: integer
+          type: [integer, "null"]
         growthRate:
-          type: number
+          type: [number, "null"]
         topContent:
           type: array
           items:
@@ -1323,15 +1323,15 @@ components:
         analyticsReason:
           $ref: "#/components/schemas/AnalyticsReason"
         watchTimeMinutes:
-          type: integer
+          type: [integer, "null"]
         thumbnailImpressions:
-          type: integer
+          type: [integer, "null"]
         thumbnailCtr:
-          type: number
+          type: [number, "null"]
         subscribersGained:
-          type: integer
+          type: [integer, "null"]
         subscribersLost:
-          type: integer
+          type: [integer, "null"]
         periodDays:
           type: integer
       required:
@@ -1345,26 +1345,26 @@ components:
 
     NormalizedPlatformMetrics:
       type: object
-      description: Unified metrics contract that all platforms must satisfy
+      description: Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).
       properties:
         platform:
           type: string
         followers:
-          type: integer
+          type: [integer, "null"]
         totalViews:
-          type: integer
+          type: [integer, "null"]
         engagementRate:
-          type: number
+          type: [number, "null"]
         reach:
-          type: integer
+          type: [integer, "null"]
         impressions:
-          type: integer
+          type: [integer, "null"]
         ctr:
-          type: number
+          type: [number, "null"]
         watchTimeMinutes:
-          type: integer
+          type: [integer, "null"]
         postsCount:
-          type: integer
+          type: [integer, "null"]
         periodDays:
           type: integer
         lastUpdated:
@@ -1395,7 +1395,7 @@ components:
         likes:
           type: integer
         engagementRate:
-          type: number
+          type: [number, "null"]
         platform:
           type: string
       required:
@@ -1414,15 +1414,15 @@ components:
         connectedPlatforms:
           type: integer
         totalFollowers:
-          type: integer
+          type: [integer, "null"]
         totalContent:
-          type: integer
+          type: [integer, "null"]
         totalViews:
-          type: integer
+          type: [integer, "null"]
         totalEngagements:
-          type: integer
+          type: [integer, "null"]
         averageEngagementRate:
-          type: number
+          type: [number, "null"]
         platformBreakdown:
           type: array
           items:
@@ -1487,13 +1487,19 @@ components:
         title:
           type: string
         views:
-          type: integer
+          type: [integer, "null"]
         likes:
-          type: integer
+          type: [integer, "null"]
         comments:
-          type: integer
+          type: [integer, "null"]
         shares:
-          type: integer
+          type: [integer, "null"]
+        impressions:
+          type: [integer, "null"]
+        reach:
+          type: [integer, "null"]
+        engagementRate:
+          type: [number, "null"]
         collectedAt:
           type: string
           format: date-time
@@ -1526,15 +1532,15 @@ components:
         date:
           type: string
         youtube:
-          type: integer
+          type: [integer, "null"]
         instagram:
-          type: integer
+          type: [integer, "null"]
         facebook:
-          type: integer
+          type: [integer, "null"]
         tiktok:
-          type: integer
+          type: [integer, "null"]
         twitter:
-          type: integer
+          type: [integer, "null"]
       required:
         - date
         - youtube
@@ -1927,15 +1933,15 @@ components:
         date:
           type: string
         views:
-          type: integer
+          type: [integer, "null"]
         likes:
-          type: integer
+          type: [integer, "null"]
         comments:
-          type: integer
+          type: [integer, "null"]
         shares:
-          type: integer
+          type: [integer, "null"]
         engagementRate:
-          type: number
+          type: [number, "null"]
       required:
         - date
         - views
@@ -1948,15 +1954,15 @@ components:
       type: object
       properties:
         totalViews:
-          type: integer
+          type: [integer, "null"]
         totalLikes:
-          type: integer
+          type: [integer, "null"]
         totalComments:
-          type: integer
+          type: [integer, "null"]
         totalShares:
-          type: integer
+          type: [integer, "null"]
         avgEngagementRate:
-          type: number
+          type: [number, "null"]
         followers:
           type: [integer, "null"]
           description: Not tracked in collected metadata; null means unknown

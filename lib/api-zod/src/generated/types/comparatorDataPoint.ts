@@ -8,9 +8,14 @@
 
 export interface ComparatorDataPoint {
   date: string;
-  views: number;
-  likes: number;
-  comments: number;
-  shares: number;
-  engagementRate: number;
+  /** @nullable */
+  views: number | null;
+  /** @nullable */
+  likes: number | null;
+  /** @nullable */
+  comments: number | null;
+  /** @nullable */
+  shares: number | null;
+  /** @nullable */
+  engagementRate: number | null;
 }

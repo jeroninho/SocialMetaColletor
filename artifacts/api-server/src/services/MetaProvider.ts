@@ -29,15 +29,18 @@ export interface PostEngagement {
   caption: string;
   likes: number;
   comments: number;
-  shares: number;
-  reach: number;
+  /** null = not reported by the API used (e.g. Instagram has no share count). */
+  shares: number | null;
+  /** null = not reported (per-post reach needs insights; never invented). */
+  reach: number | null;
   publishedAt: string;
 }
 
 export interface RecentEngagement {
   posts: PostEngagement[];
   totalEngagement: number;
-  averageEngagementRate: number;
+  /** null: no per-post reach/views is available to compute a rate from. */
+  averageEngagementRate: number | null;
 }
 
 export class MetaProvider {
@@ -52,17 +55,15 @@ export class MetaProvider {
     return scope.split(/[,\s]+/).includes(FACEBOOK_INSIGHTS_SCOPE);
   }
 
+  /**
+   * True only for the Instagram Graph API (business) scopes that expose
+   * followers/insights. The Basic Display scopes (user_profile, user_media)
+   * only list media with likes/comments, so they do NOT count as analytics.
+   */
   hasInstagramInsightsScope(scope?: string | null): boolean {
     if (!scope) return false;
     const granted = scope.split(/[,\s]+/);
-    // Either a Graph API insights scope, or the Basic Display scopes that
-    // let us read /me/media for engagement aggregation.
-    return (
-      granted.includes(INSTAGRAM_INSIGHTS_SCOPE) ||
-      granted.includes("instagram_manage_insights") ||
-      granted.includes("user_profile") ||
-      granted.includes("user_media")
-    );
+    return granted.includes(INSTAGRAM_INSIGHTS_SCOPE) || granted.includes("instagram_manage_insights");
   }
 
   async getFacebookNormalizedMetrics(
@@ -80,12 +81,13 @@ export class MetaProvider {
       throw new Error("Facebook Graph API returned no managed page for this account.");
     }
     const pageToken: string = page.access_token ?? token;
-    const followers: number = page.followers_count ?? page.fan_count ?? 0;
+    const followers: number | null = page.followers_count ?? page.fan_count ?? null;
 
-    let impressions = 0;
-    let reach = 0;
-    let engagedUsers = 0;
-    let postsCount = 0;
+    // Unknown unless the insights call actually returns the metric.
+    let impressions: number | null = null;
+    let reach: number | null = null;
+    let engagedUsers: number | null = null;
+    let postsCount: number | null = null;
     if (this.hasFacebookInsightsScope(scope)) {
       try {
         const since = Math.floor((Date.now() - periodDays * 86400_000) / 1000);
@@ -102,15 +104,16 @@ export class MetaProvider {
         });
         const rows: Array<{ name: string; values?: Array<{ value: number }> }> =
           insightsRes.data.data ?? [];
-        const sumOf = (name: string): number => {
+        const sumOf = (name: string): number | null => {
           const row = rows.find((r) => r.name === name);
-          return (row?.values ?? []).reduce((s, v) => s + (Number(v.value) || 0), 0);
+          if (!row?.values || row.values.length === 0) return null;
+          return row.values.reduce((s, v) => s + (Number(v.value) || 0), 0);
         };
         impressions = sumOf("page_impressions");
         reach = sumOf("page_impressions_unique");
         engagedUsers = sumOf("page_engaged_users");
       } catch {
-        // optional insights — leave zeros so the route can flag analyticsAvailable=false
+        // optional insights — metrics stay unknown (null)
       }
       try {
         const postsRes = await httpGet<{ data?: unknown[] }>(`${this.graphBase}/${page.id}/posts`, {
@@ -119,12 +122,16 @@ export class MetaProvider {
         });
         postsCount = (postsRes.data.data ?? []).length;
       } catch {
-        // ignore
+        // posts count stays unknown (null)
       }
     }
 
-    const totalViews = impressions || reach;
-    const engagementRate = totalViews > 0 ? (engagedUsers / totalViews) * 100 : 0;
+    // Views = impressions only (reach is a different metric, never substituted).
+    const totalViews = impressions;
+    const engagementRate =
+      engagedUsers != null && totalViews != null && totalViews > 0
+        ? (engagedUsers / totalViews) * 100
+        : null;
 
     return {
       platform: "facebook",
@@ -133,8 +140,8 @@ export class MetaProvider {
       engagementRate,
       reach,
       impressions,
-      ctr: 0,
-      watchTimeMinutes: 0,
+      ctr: null,
+      watchTimeMinutes: null,
       postsCount,
       periodDays,
       lastUpdated: new Date().toISOString(),
@@ -151,24 +158,23 @@ export class MetaProvider {
     // not Graph API. Use Basic Display endpoints as the primary source.
     const igBase = "https://graph.instagram.com";
 
-    let followers = 0;
-    let mediaCount = 0;
+    let followers: number | null = null;
 
-    const meRes = await httpGet<{ media_count?: number }>(`${igBase}/me`, {
+    await httpGet<{ media_count?: number }>(`${igBase}/me`, {
       params: {
         access_token: token,
         fields: "id,username,account_type,media_count",
       },
       timeoutMs: 8000,
     });
-    mediaCount = meRes.data.media_count ?? 0;
 
-    // Aggregate engagement from recent media (Basic Display exposes
-    // like_count and comments_count per media item).
+    // Aggregate likes/comments from recent media (Basic Display exposes
+    // like_count and comments_count per media item). Views/reach/impressions
+    // are NOT available through Basic Display and stay null.
     const cutoff = Date.now() - periodDays * 86400_000;
     let likes = 0;
     let comments = 0;
-    let postsInPeriod = 0;
+    let postsInPeriod: number | null = null;
     try {
       const mediaRes = await httpGet<{ data?: Array<{ like_count?: number; comments_count?: number; timestamp?: string }> }>(`${igBase}/me/media`, {
         params: {
@@ -180,6 +186,7 @@ export class MetaProvider {
       });
       const media: Array<{ like_count?: number; comments_count?: number; timestamp?: string }> =
         mediaRes.data.data ?? [];
+      postsInPeriod = 0;
       for (const m of media) {
         const ts = m.timestamp ? Date.parse(m.timestamp) : 0;
         if (ts >= cutoff) {
@@ -189,10 +196,10 @@ export class MetaProvider {
         }
       }
     } catch {
-      // ignore — leave engagement at zero, posts count still reflects media_count
+      // media unavailable — posts count and engagement stay unknown
     }
 
-    // Optional Business/Insights enrichment when token has the right scope.
+    // Followers only through the Graph API (business) scope.
     if (this.hasInstagramInsightsScope(scope)) {
       try {
         const accountsRes = await httpGet<{ data?: Array<{ instagram_business_account?: { id?: string } }> }>(`${this.graphBase}/me/accounts`, {
@@ -206,32 +213,30 @@ export class MetaProvider {
             params: { access_token: token, fields: "id,followers_count,media_count" },
             timeoutMs: 8000,
           });
-          followers = igRes.data.followers_count ?? followers;
-          mediaCount = igRes.data.media_count ?? mediaCount;
+          followers = igRes.data.followers_count ?? null;
         }
       } catch {
-        // ignore — Basic Display data still returned
+        // followers stay unknown (null)
       }
     }
 
-    const engagement = likes + comments;
-    // Use total engagement as the views proxy when impressions aren't available
-    // (Basic Display doesn't expose reach/impressions).
-    const totalViews = engagement;
-    const engagementRate = postsInPeriod > 0 && followers > 0
-      ? (engagement / (postsInPeriod * followers)) * 100
-      : 0;
+    // Engagement per post per follower, only from known values.
+    const engagementRate =
+      postsInPeriod != null && postsInPeriod > 0 && followers != null && followers > 0
+        ? ((likes + comments) / (postsInPeriod * followers)) * 100
+        : null;
 
     return {
       platform: "instagram",
       followers,
-      totalViews,
+      // Engagement is never reported as views: Basic Display has no view count.
+      totalViews: null,
       engagementRate,
-      reach: 0,
-      impressions: 0,
-      ctr: 0,
-      watchTimeMinutes: 0,
-      postsCount: postsInPeriod || mediaCount,
+      reach: null,
+      impressions: null,
+      ctr: null,
+      watchTimeMinutes: null,
+      postsCount: postsInPeriod,
       periodDays,
       lastUpdated: new Date().toISOString(),
     };
@@ -298,12 +303,13 @@ export class MetaProvider {
       caption: p.message?.slice(0, 100) ?? "",
       likes: p.likes?.summary?.total_count ?? 0,
       comments: p.comments?.summary?.total_count ?? 0,
+      // Graph API omits `shares` when a post was never shared: 0 is the real count then.
       shares: p.shares?.count ?? 0,
-      reach: 0,
+      reach: null,
       publishedAt: p.created_time,
     }));
-    const totalEngagement = mapped.reduce((s, p) => s + p.likes + p.comments + p.shares, 0);
-    return { posts: mapped, totalEngagement, averageEngagementRate: 0 };
+    const totalEngagement = mapped.reduce((s, p) => s + p.likes + p.comments + (p.shares ?? 0), 0);
+    return { posts: mapped, totalEngagement, averageEngagementRate: null };
   }
 
   async getInstagramRecentEngagement(encryptedToken: string, limit = 5): Promise<RecentEngagement> {
@@ -329,11 +335,11 @@ export class MetaProvider {
       caption: m.caption?.slice(0, 100) ?? "",
       likes: m.like_count ?? 0,
       comments: m.comments_count ?? 0,
-      shares: 0,
-      reach: 0,
+      shares: null,
+      reach: null,
       publishedAt: m.timestamp,
     }));
     const totalEngagement = mapped.reduce((s, p) => s + p.likes + p.comments, 0);
-    return { posts: mapped, totalEngagement, averageEngagementRate: 0 };
+    return { posts: mapped, totalEngagement, averageEngagementRate: null };
   }
 }

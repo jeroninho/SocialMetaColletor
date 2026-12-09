@@ -158,9 +158,9 @@ describe("GET /api/comparator (workspace data only)", () => {
   it("aggregates the workspace's collected metadata for connected platforms only", async () => {
     store.tokens = [makeToken({ platform: "youtube" })];
     store.metadata = [
-      { platform: "youtube", views: 100, likes: 10, comments: 2, shares: 1, engagementRate: 4, collectedAt: day("2025-01-05") },
-      { platform: "youtube", views: 50, likes: 5, comments: 1, shares: 0, engagementRate: 2, collectedAt: day("2025-01-05") },
-      { platform: "youtube", views: 70, likes: 7, comments: 0, shares: 0, engagementRate: 6, collectedAt: day("2025-01-09") },
+      { platform: "youtube", contentType: "video", contentId: "v1", views: 100, likes: 10, comments: 2, shares: 1, engagementRate: 4, collectedAt: day("2025-01-05") },
+      { platform: "youtube", contentType: "video", contentId: "v2", views: 50, likes: 5, comments: 1, shares: 0, engagementRate: 2, collectedAt: day("2025-01-05") },
+      { platform: "youtube", contentType: "video", contentId: "v3", views: 70, likes: 7, comments: 0, shares: 0, engagementRate: 6, collectedAt: day("2025-01-09") },
     ];
 
     const res = await asMember(app).get("/api/comparator?platforms=youtube,instagram&startDate=2025-01-01&endDate=2025-01-31");
@@ -177,6 +177,38 @@ describe("GET /api/comparator (workspace data only)", () => {
     expect(entry.summary.totalLikes).toBe(22);
     expect(entry.summary.followers).toBeNull();
     expect(entry.summary.growthRate).toBeNull();
+  });
+
+  it("counts only the latest snapshot per content (repeated syncs do not inflate) and skips channel-analytics rows", async () => {
+    store.tokens = [makeToken({ platform: "youtube" }), makeToken({ platform: "instagram" })];
+    const at = (iso: string) => new Date(iso);
+    store.metadata = [
+      // Same video collected three times (running totals): only the latest of each day counts.
+      { platform: "youtube", contentType: "video", contentId: "v1", views: 100, likes: 10, comments: 1, shares: null, engagementRate: 11, collectedAt: at("2025-02-05T08:00:00Z") },
+      { platform: "youtube", contentType: "video", contentId: "v1", views: 120, likes: 12, comments: 2, shares: null, engagementRate: 11.67, collectedAt: at("2025-02-05T20:00:00Z") },
+      { platform: "youtube", contentType: "video", contentId: "v1", views: 150, likes: 15, comments: 3, shares: null, engagementRate: 12, collectedAt: at("2025-02-06T08:00:00Z") },
+      // Channel-wide aggregate must never be added to per-content sums.
+      { platform: "youtube", contentType: "channel-analytics", contentId: "channel-period-28d", views: 9999, likes: 999, comments: 99, shares: 9, engagementRate: 11, collectedAt: at("2025-02-05T20:00:00Z") },
+      // Instagram: views/shares/rate unknown (null), likes known.
+      { platform: "instagram", contentType: "media", contentId: "m1", views: null, likes: 3, comments: 1, shares: null, engagementRate: null, collectedAt: at("2025-02-05T08:00:00Z") },
+      { platform: "instagram", contentType: "media", contentId: "m1", views: null, likes: 4, comments: 1, shares: null, engagementRate: null, collectedAt: at("2025-02-05T09:00:00Z") },
+    ];
+
+    const res = await asMember(app).get("/api/comparator?platforms=youtube,instagram&startDate=2025-02-01&endDate=2025-02-28");
+    expect(res.status).toBe(200);
+    const yt = res.body.comparison.find((c: { platform: string }) => c.platform === "youtube");
+    expect(yt.dataPoints).toEqual([
+      { date: "2025-02-05", views: 120, likes: 12, comments: 2, shares: null, engagementRate: 11.67 },
+      { date: "2025-02-06", views: 150, likes: 15, comments: 3, shares: null, engagementRate: 12 },
+    ]);
+    // Period summary = latest snapshot of each content in the period, not a sum of days.
+    expect(yt.summary).toMatchObject({ totalViews: 150, totalLikes: 15, totalComments: 3, totalShares: null, avgEngagementRate: 12 });
+
+    const ig = res.body.comparison.find((c: { platform: string }) => c.platform === "instagram");
+    expect(ig.dataPoints).toEqual([
+      { date: "2025-02-05", views: null, likes: 4, comments: 1, shares: null, engagementRate: null },
+    ]);
+    expect(ig.summary).toMatchObject({ totalViews: null, totalLikes: 4, totalShares: null, avgEngagementRate: null });
   });
 
   it("defaults to the last 30 days instead of a hardcoded 2025 period", async () => {

@@ -7,18 +7,26 @@
  */
 
 /**
- * Unified metrics contract that all platforms must satisfy
+ * Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).
  */
 export interface NormalizedPlatformMetrics {
   platform: string;
-  followers: number;
-  totalViews: number;
-  engagementRate: number;
-  reach: number;
-  impressions: number;
-  ctr: number;
-  watchTimeMinutes: number;
-  postsCount: number;
+  /** @nullable */
+  followers: number | null;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  engagementRate: number | null;
+  /** @nullable */
+  reach: number | null;
+  /** @nullable */
+  impressions: number | null;
+  /** @nullable */
+  ctr: number | null;
+  /** @nullable */
+  watchTimeMinutes: number | null;
+  /** @nullable */
+  postsCount: number | null;
   periodDays: number;
   lastUpdated: Date;
 }

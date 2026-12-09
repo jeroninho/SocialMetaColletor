@@ -49,8 +49,12 @@ describe("GET /api/dashboard/summary", () => {
       expect(p.analyticsAvailable).toBe(false);
       expect(p.metrics).toBeNull();
     }
-    expect(res.body.totalFollowers).toBe(0);
-    expect(res.body.totalViews).toBe(0);
+    // Nothing reported anything: totals are unknown (null), never an invented 0.
+    expect(res.body.totalFollowers).toBeNull();
+    expect(res.body.totalViews).toBeNull();
+    expect(res.body.totalContent).toBeNull();
+    expect(res.body.totalEngagements).toBeNull();
+    expect(res.body.averageEngagementRate).toBeNull();
     expect(JSON.stringify(res.body)).not.toContain("TechDevChannel");
   });
 
@@ -66,6 +70,7 @@ describe("GET /api/dashboard/summary", () => {
             body: { items: [{ id: "UC", snippet: { title: "T", description: "", publishedAt: "2020-01-01T00:00:00Z" }, statistics: { subscriberCount: "700", viewCount: "9000", videoCount: "4" } }] },
           }),
         },
+        { match: (url) => url.includes("youtube/v3/search"), respond: () => ({ body: { items: [] } }) },
         { match: () => true, respond: () => ({ status: 500, body: {} }) },
       ],
     });
@@ -80,6 +85,14 @@ describe("GET /api/dashboard/summary", () => {
       0,
     );
     expect(res.body.totalFollowers).toBe(sumFollowers);
+    expect(res.body.totalFollowers).toBe(700);
+    expect(res.body.totalViews).toBe(9000);
+    // No analytics scope and no recent videos: rate and engagement count are unknown.
+    expect(res.body.averageEngagementRate).toBeNull();
+    expect(res.body.totalEngagements).toBeNull();
+    const yt = res.body.platformBreakdown.find((p: { platform: string }) => p.platform === "youtube");
+    expect(yt.analyticsAvailable).toBe(false);
+    expect(yt.metrics).toMatchObject({ reach: null, impressions: null, ctr: null, watchTimeMinutes: null, engagementRate: null });
     for (const p of res.body.platformBreakdown) {
       if (p.platform !== "youtube") expect(p.metrics).toBeNull();
     }

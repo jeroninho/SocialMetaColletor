@@ -41,20 +41,26 @@ export interface ChannelAnalytics {
   shares: number;
   subscribersGained: number;
   subscribersLost: number;
-  thumbnailImpressions: number;
-  thumbnailCtr: number;
+  /** null when the optional thumbnail report failed (unknown, not 0). */
+  thumbnailImpressions: number | null;
+  thumbnailCtr: number | null;
 }
 
+/**
+ * Unified metrics contract. Every metric is `null` when the provider did not
+ * report it (missing scope, endpoint not available, upstream failure): never 0,
+ * never a substitute metric (spec 6.9).
+ */
 export interface NormalizedPlatformMetrics {
   platform: string;
-  followers: number;
-  totalViews: number;
-  engagementRate: number;
-  reach: number;
-  impressions: number;
-  ctr: number;
-  watchTimeMinutes: number;
-  postsCount: number;
+  followers: number | null;
+  totalViews: number | null;
+  engagementRate: number | null;
+  reach: number | null;
+  impressions: number | null;
+  ctr: number | null;
+  watchTimeMinutes: number | null;
+  postsCount: number | null;
   periodDays: number;
   lastUpdated: string;
 }
@@ -193,8 +199,8 @@ export class YouTubeProvider {
         return idx >= 0 ? Number(row[idx] ?? 0) : 0;
       };
 
-      let thumbnailImpressions = 0;
-      let thumbnailCtr = 0;
+      let thumbnailImpressions: number | null = null;
+      let thumbnailCtr: number | null = null;
       try {
         const ctrRes = await httpGet<{ rows?: number[][] }>(`${this.analyticsBase}/reports`, {
           params: {
@@ -206,9 +212,11 @@ export class YouTubeProvider {
           headers: { Authorization: `Bearer ${token}` },
           timeoutMs: 10000,
         });
-        const r2: number[] = ctrRes.data.rows?.[0] ?? [0, 0];
-        thumbnailImpressions = Number(r2[0] ?? 0);
-        thumbnailCtr = Number(r2[1] ?? 0);
+        const r2 = ctrRes.data.rows?.[0];
+        if (r2) {
+          thumbnailImpressions = r2[0] != null ? Number(r2[0]) : null;
+          thumbnailCtr = r2[1] != null ? Number(r2[1]) : null;
+        }
       } catch {
         // optional metrics — ignore errors
       }
@@ -241,19 +249,22 @@ export class YouTubeProvider {
     const channel = await this.getChannelStats(encryptedToken);
     const analytics = await this.getChannelAnalytics(encryptedToken, scope, periodDays);
 
-    let engagementRate: number;
-    let reach: number;
-    let totalViews: number;
+    let engagementRate: number | null;
+    let reach: number | null;
+    let totalViews: number | null;
     if (analytics.available && analytics.views > 0) {
       engagementRate =
         ((analytics.likes + analytics.comments + analytics.shares) / analytics.views) * 100;
-      reach = analytics.views;
+      // YouTube Analytics has no unique-reach metric: reach stays unknown.
+      reach = null;
       totalViews = analytics.views;
     } else {
-      // Analytics unavailable — fall back to recent-engagement aggregates
+      // Analytics unavailable: lifetime channel views are real views; the rate comes
+      // from the recent videos' own views. Reach/impressions/CTR/watch time are unknown.
       const recent = await this.getRecentEngagement(encryptedToken);
-      engagementRate = recent.averageEngagementRate;
-      reach = channel.totalViews;
+      const recentViews = recent.videos.reduce((s, v) => s + v.views, 0);
+      engagementRate = recentViews > 0 ? recent.averageEngagementRate : null;
+      reach = null;
       totalViews = channel.totalViews;
     }
 
@@ -263,9 +274,9 @@ export class YouTubeProvider {
       totalViews,
       engagementRate,
       reach,
-      impressions: analytics.thumbnailImpressions,
-      ctr: analytics.thumbnailCtr,
-      watchTimeMinutes: analytics.watchTimeMinutes,
+      impressions: analytics.available ? analytics.thumbnailImpressions : null,
+      ctr: analytics.available ? analytics.thumbnailCtr : null,
+      watchTimeMinutes: analytics.available ? analytics.watchTimeMinutes : null,
       postsCount: channel.videoCount,
       periodDays: analytics.periodDays,
       lastUpdated: channel.fetchedAt,
@@ -285,8 +296,8 @@ export class YouTubeProvider {
       shares: 0,
       subscribersGained: 0,
       subscribersLost: 0,
-      thumbnailImpressions: 0,
-      thumbnailCtr: 0,
+      thumbnailImpressions: null,
+      thumbnailCtr: null,
     };
   }
 }

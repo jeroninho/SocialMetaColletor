@@ -11,6 +11,7 @@ export interface TopContentItem {
   title: string;
   views: number;
   likes: number;
-  engagementRate: number;
+  /** @nullable */
+  engagementRate: number | null;
   platform: string;
 }

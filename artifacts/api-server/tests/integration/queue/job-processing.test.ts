@@ -81,6 +81,22 @@ describe("POST /api/metadata/sync — queued path", () => {
     expect(data.platforms).toEqual(["youtube", "instagram", "facebook"]);
   });
 
+  it("dedupes platforms", async () => {
+    const res = await asMember(app).post("/api/metadata/sync").send({ platforms: ["youtube", "youtube", "facebook"] });
+    expect(res.status).toBe(202);
+    const data = queueAdd.mock.calls[0]![1] as { platforms: string[] };
+    expect(data.platforms).toEqual(["youtube", "facebook"]);
+  });
+
+  it("rejects platforms the runner does not support, non-strings and oversized lists with 400", async () => {
+    for (const platforms of [["tiktok"], ["youtube", "twitter"], ["nope"], [1], Array(50).fill("youtube")]) {
+      const res = await asMember(app).post("/api/metadata/sync").send({ platforms });
+      expect(res.status, JSON.stringify(platforms).slice(0, 40)).toBe(400);
+      expect(res.body.error).toBe("invalid_platforms");
+    }
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
   it("rejects viewers with 403 forbidden", async () => {
     const res = await asMember(app, { role: "viewer" }).post("/api/metadata/sync").send({});
     expect(res.status).toBe(403);

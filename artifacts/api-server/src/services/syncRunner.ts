@@ -3,6 +3,7 @@ import { YouTubeProvider } from "./YouTubeProvider.js";
 import { MetaProvider } from "./MetaProvider.js";
 import { getWorkspaceToken } from "./workspaceData.js";
 import { cacheDelByPattern, wsKey } from "./RedisClient.js";
+import { CHANNEL_ANALYTICS_CONTENT_TYPE } from "./metadataAggregation.js";
 
 export type SyncPlatformResult = {
   platform: string;
@@ -13,10 +14,18 @@ export type SyncPlatformResult = {
 
 type MetadataEntry = Omit<typeof metadataTable.$inferInsert, "workspaceId">;
 
+/** Platforms the runner can collect. Others are rejected up front by the routes. */
+export const SYNC_SUPPORTED_PLATFORMS = ["youtube", "instagram", "facebook"] as const;
+
+/** Engagement rate (%) from known values only; null when the base is unknown or zero. */
+function rateOf(interactions: number, base: number | null | undefined): number | null {
+  return base != null && base > 0 ? (interactions / base) * 100 : null;
+}
+
 /**
- * Note on columns: `metadata` numeric columns are NOT NULL DEFAULT 0, so a metric the
- * provider does not report for a content type (e.g. shares on YouTube videos) is stored
- * as 0 by schema constraint. Rates are only computed from values the provider returned.
+ * `metadata` metric columns are nullable: a metric the provider does not report for a
+ * content type (e.g. shares on YouTube videos, reach on Instagram media) is stored as
+ * null, never 0 (spec 6.9). Rates are only computed from values the provider returned.
  */
 async function fetchEntries(
   platform: string,
@@ -36,15 +45,15 @@ async function fetchEntries(
       views: v.views,
       likes: v.likes,
       comments: v.comments,
-      shares: 0,
-      impressions: 0,
-      reach: 0,
-      engagementRate: v.views > 0 ? ((v.likes + v.comments) / v.views) * 100 : 0,
+      shares: null,
+      impressions: null,
+      reach: null,
+      engagementRate: rateOf(v.likes + v.comments, v.views),
     }));
     if (analytics.available) {
       entries.push({
         platform: "youtube",
-        contentType: "channel-analytics",
+        contentType: CHANNEL_ANALYTICS_CONTENT_TYPE,
         contentId: `channel-period-${analytics.periodDays}d`,
         title: `Channel analytics — last ${analytics.periodDays} days`,
         views: analytics.views,
@@ -52,11 +61,8 @@ async function fetchEntries(
         comments: analytics.comments,
         shares: analytics.shares,
         impressions: analytics.thumbnailImpressions,
-        reach: analytics.views,
-        engagementRate:
-          analytics.views > 0
-            ? ((analytics.likes + analytics.comments + analytics.shares) / analytics.views) * 100
-            : 0,
+        reach: null,
+        engagementRate: rateOf(analytics.likes + analytics.comments + analytics.shares, analytics.views),
       });
     }
     return entries;
@@ -69,13 +75,13 @@ async function fetchEntries(
       contentType: "media",
       contentId: p.postId,
       title: p.caption || null,
-      views: p.reach,
+      views: null,
       likes: p.likes,
       comments: p.comments,
-      shares: 0,
-      impressions: p.reach,
+      shares: p.shares,
+      impressions: null,
       reach: p.reach,
-      engagementRate: p.reach > 0 ? ((p.likes + p.comments) / p.reach) * 100 : 0,
+      engagementRate: rateOf(p.likes + p.comments + (p.shares ?? 0), p.reach),
     }));
   }
 
@@ -86,13 +92,13 @@ async function fetchEntries(
       contentType: "post",
       contentId: p.postId,
       title: p.caption || null,
-      views: p.reach,
+      views: null,
       likes: p.likes,
       comments: p.comments,
       shares: p.shares,
-      impressions: p.reach,
+      impressions: null,
       reach: p.reach,
-      engagementRate: p.reach > 0 ? ((p.likes + p.comments + p.shares) / p.reach) * 100 : 0,
+      engagementRate: rateOf(p.likes + p.comments + (p.shares ?? 0), p.reach),
     }));
   }
 

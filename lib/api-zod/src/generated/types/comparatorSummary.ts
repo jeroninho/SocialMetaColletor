@@ -7,11 +7,16 @@
  */
 
 export interface ComparatorSummary {
-  totalViews: number;
-  totalLikes: number;
-  totalComments: number;
-  totalShares: number;
-  avgEngagementRate: number;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  totalLikes: number | null;
+  /** @nullable */
+  totalComments: number | null;
+  /** @nullable */
+  totalShares: number | null;
+  /** @nullable */
+  avgEngagementRate: number | null;
   /**
    * Not tracked in collected metadata; null means unknown
    * @nullable

@@ -4,9 +4,11 @@ import { db, metadataTable } from "@workspace/db";
 import { ListRecentMetadataQueryParams } from "@workspace/api-zod";
 import { cached, wsKey } from "../services/RedisClient.js";
 import { getMetadataSyncQueue, startSyncWorker } from "../queues/metadataSyncQueue.js";
-import { syncWorkspace } from "../services/syncRunner.js";
+import { SYNC_SUPPORTED_PLATFORMS, syncWorkspace } from "../services/syncRunner.js";
 import { requireRole } from "../middleware/workspace.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
+import { avgKnown, dayOf, latestSnapshots, sumKnown } from "../services/metadataAggregation.js";
+import { hasMetricSignal, roundRate, roundedMetrics } from "../services/platformAnalytics.js";
 import { YouTubeProvider, type NormalizedPlatformMetrics } from "../services/YouTubeProvider.js";
 import { MetaProvider } from "../services/MetaProvider.js";
 import { TikTokProvider } from "../services/TikTokProvider.js";
@@ -35,7 +37,7 @@ router.get("/dashboard/summary", async (req, res) => {
   let hit = false;
 
   const summary = await cached(
-    wsKey(workspaceId, "dashboard:summary:v2"),
+    wsKey(workspaceId, "dashboard:summary:v3"),
     CACHE_TTL,
     async () => buildDashboardSummary(req, workspaceId),
     { onHit: () => { hit = true; } },
@@ -84,7 +86,7 @@ async function buildDashboardSummary(
       return { platform, connected: false, analyticsAvailable: false, metrics: null };
     }
 
-    const cacheKey = wsKey(workspaceId, `provider:metrics:${platform}:28`);
+    const cacheKey = wsKey(workspaceId, `provider:metrics:v2:${platform}:28`);
     let providerCacheHit = false;
 
     try {
@@ -96,23 +98,15 @@ async function buildDashboardSummary(
           onHit: () => { providerCacheHit = true; },
           // Skip caching empty/degraded payloads so we don't pin a bad
           // response for the full TTL when an upstream is briefly flaky.
-          cacheIf: (v) =>
-            v.totalViews > 0 ||
-            v.postsCount > 0 ||
-            v.impressions > 0 ||
-            v.followers > 0,
+          cacheIf: (v) => hasMetricSignal(v) || (v.followers ?? 0) > 0,
         },
       );
       req.log.debug(
         { platform, workspaceId, cacheHit: providerCacheHit },
         "dashboard: provider metrics",
       );
-      const hasSignal =
-        metrics.totalViews > 0 ||
-        metrics.postsCount > 0 ||
-        metrics.impressions > 0 ||
-        metrics.followers > 0;
-      return { platform, connected: true, analyticsAvailable: hasScope && hasSignal, metrics };
+      // analyticsAvailable only with the real analytics/insights scope AND a reported period metric.
+      return { platform, connected: true, analyticsAvailable: hasScope && hasMetricSignal(metrics), metrics };
     } catch (err) {
       req.log.error({ err, platform }, "dashboard: normalized metrics failed");
       return { platform, connected: true, analyticsAvailable: false, metrics: null };
@@ -157,23 +151,25 @@ async function buildDashboardSummary(
     platform: r.platform,
     connected: r.connected,
     analyticsAvailable: r.analyticsAvailable,
-    metrics: r.metrics
-      ? { ...r.metrics, engagementRate: parseFloat(r.metrics.engagementRate.toFixed(2)) }
-      : null,
+    metrics: r.metrics ? roundedMetrics(r.metrics) : null,
   }));
 
-  // Totals only consider platforms that actually returned metrics.
+  // Totals only use values the providers actually reported: unknown (null) is skipped,
+  // and a total is null when no platform reported that metric (never an invented 0).
   const withMetrics = platformBreakdown.flatMap((p) => (p.metrics ? [p.metrics] : []));
-  const totalFollowers = withMetrics.reduce((s, m) => s + m.followers, 0);
-  const totalViews = withMetrics.reduce((s, m) => s + m.totalViews, 0);
-  const totalContent = withMetrics.reduce((s, m) => s + m.postsCount, 0);
-  const totalEngagements = withMetrics.reduce(
-    (s, m) => s + Math.round((m.engagementRate / 100) * m.totalViews),
-    0,
+  const totalFollowers = sumKnown(withMetrics.map((m) => m.followers));
+  const totalViews = sumKnown(withMetrics.map((m) => m.totalViews));
+  const totalContent = sumKnown(withMetrics.map((m) => m.postsCount));
+  // Engagement count = rate x views of the same period; only where real analytics exist
+  // (e.g. a YouTube rate from recent videos x lifetime views would be an invented number).
+  const totalEngagements = sumKnown(
+    results.map((r) =>
+      r.analyticsAvailable && r.metrics?.engagementRate != null && r.metrics.totalViews != null
+        ? Math.round((r.metrics.engagementRate / 100) * r.metrics.totalViews)
+        : null,
+    ),
   );
-  const averageEngagementRate = withMetrics.length > 0
-    ? withMetrics.reduce((s, m) => s + m.engagementRate, 0) / withMetrics.length
-    : 0;
+  const averageEngagementRate = avgKnown(withMetrics.map((m) => m.engagementRate));
 
   return {
     totalPlatforms: 5,
@@ -182,7 +178,7 @@ async function buildDashboardSummary(
     totalContent,
     totalViews,
     totalEngagements,
-    averageEngagementRate: parseFloat(averageEngagementRate.toFixed(2)),
+    averageEngagementRate: roundRate(averageEngagementRate),
     platformBreakdown,
     lastSyncAt: new Date().toISOString(),
     _source: "db",
@@ -223,7 +219,7 @@ router.get("/dashboard/engagement-trends", async (req, res) => {
   const workspaceId = req.workspace!.id;
   let hit = false;
   const payload = await cached(
-    wsKey(workspaceId, "dashboard:trends:v2"),
+    wsKey(workspaceId, "dashboard:trends:v3"),
     300,
     async () => {
       const since = new Date(Date.now() - TREND_DAYS * 86400_000);
@@ -233,12 +229,15 @@ router.get("/dashboard/engagement-trends", async (req, res) => {
         .where(and(eq(metadataTable.workspaceId, workspaceId), gte(metadataTable.collectedAt, since)))
         .orderBy(desc(metadataTable.collectedAt));
 
-      // Real collected rows only: engagement = likes + comments + shares per day and platform.
-      const byDate = new Map<string, Record<string, number>>();
-      for (const r of rows) {
-        const date = r.collectedAt.toISOString().slice(0, 10);
-        const point = byDate.get(date) ?? Object.fromEntries(TREND_PLATFORMS.map((p) => [p, 0]));
-        point[r.platform] = (point[r.platform] ?? 0) + r.likes + r.comments + r.shares;
+      // Real collected rows only. Each sync stores a new snapshot with running totals, so a
+      // day uses only the latest snapshot per content (channel-analytics aggregate excluded).
+      // Engagement = sum of the known likes/comments/shares; null when nothing is known.
+      const byDate = new Map<string, Record<string, number | null>>();
+      for (const r of latestSnapshots(rows, true)) {
+        const date = dayOf(r);
+        const point = byDate.get(date) ?? Object.fromEntries(TREND_PLATFORMS.map((p) => [p, null]));
+        const engagement = sumKnown([r.likes, r.comments, r.shares]);
+        point[r.platform] = sumKnown([point[r.platform], engagement]);
         byDate.set(date, point);
       }
       const dataPoints = [...byDate.entries()]
@@ -252,15 +251,28 @@ router.get("/dashboard/engagement-trends", async (req, res) => {
   res.json(payload);
 });
 
-const SYNC_DEFAULT_PLATFORMS = ["youtube", "instagram", "facebook"];
+const SYNC_DEFAULT_PLATFORMS = [...SYNC_SUPPORTED_PLATFORMS];
+const SYNC_MAX_PLATFORMS_IN_BODY = 10;
 
 router.post("/metadata/sync", requireRole("editor"), async (req, res) => {
   const workspaceId = req.workspace!.id;
   const body = (req.body ?? {}) as { platforms?: unknown };
-  const platforms =
-    Array.isArray(body.platforms) && body.platforms.length > 0
-      ? body.platforms.filter((p): p is string => typeof p === "string")
-      : SYNC_DEFAULT_PLATFORMS;
+  let platforms: string[] = SYNC_DEFAULT_PLATFORMS;
+  if (Array.isArray(body.platforms) && body.platforms.length > 0) {
+    const supported: readonly string[] = SYNC_SUPPORTED_PLATFORMS;
+    const raw = body.platforms;
+    const invalid =
+      raw.length > SYNC_MAX_PLATFORMS_IN_BODY ||
+      raw.some((p) => typeof p !== "string" || !supported.includes(p));
+    if (invalid) {
+      res.status(400).json({
+        error: "invalid_platforms",
+        message: `platforms must be a list of supported platforms: ${supported.join(", ")}`,
+      });
+      return;
+    }
+    platforms = [...new Set(raw as string[])];
+  }
 
   try {
     const queue = getMetadataSyncQueue();

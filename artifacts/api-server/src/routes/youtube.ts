@@ -3,6 +3,7 @@ import type { Token } from "@workspace/db";
 import { ListYoutubeVideosQueryParams } from "@workspace/api-zod";
 import { YouTubeProvider, type VideoEngagement } from "../services/YouTubeProvider.js";
 import { cached, wsKey } from "../services/RedisClient.js";
+import { roundRate, roundedMetrics } from "../services/platformAnalytics.js";
 import { requireConnectedToken } from "../services/workspaceData.js";
 
 const router = Router();
@@ -33,6 +34,7 @@ router.get("/youtube/channel", async (req, res) => {
       youtube.getChannelStats(token.accessToken),
       youtube.getChannelAnalytics(token.accessToken, token.scope, ANALYTICS_PERIOD_DAYS),
     ]);
+    const a = analytics.available ? analytics : null;
 
     res.json({
       id: stats.channelId,
@@ -50,16 +52,17 @@ router.get("/youtube/channel", async (req, res) => {
           ? "upstream_error"
           : "insufficient_scope",
       periodDays: analytics.periodDays,
-      watchTimeMinutes: analytics.watchTimeMinutes,
-      averageViewDuration: analytics.averageViewDuration,
-      thumbnailImpressions: analytics.thumbnailImpressions,
-      thumbnailCtr: analytics.thumbnailCtr,
-      subscribersGained: analytics.subscribersGained,
-      subscribersLost: analytics.subscribersLost,
-      viewsInPeriod: analytics.views,
-      likesInPeriod: analytics.likes,
-      commentsInPeriod: analytics.comments,
-      sharesInPeriod: analytics.shares,
+      // Period metrics only exist with YouTube Analytics; otherwise unknown (null), never 0.
+      watchTimeMinutes: a?.watchTimeMinutes ?? null,
+      averageViewDuration: a?.averageViewDuration ?? null,
+      thumbnailImpressions: a?.thumbnailImpressions ?? null,
+      thumbnailCtr: a?.thumbnailCtr ?? null,
+      subscribersGained: a?.subscribersGained ?? null,
+      subscribersLost: a?.subscribersLost ?? null,
+      viewsInPeriod: a?.views ?? null,
+      likesInPeriod: a?.likes ?? null,
+      commentsInPeriod: a?.comments ?? null,
+      sharesInPeriod: a?.shares ?? null,
     });
   } catch (err) {
     res.status(502).json({
@@ -147,18 +150,20 @@ async function buildYoutubeAnalytics(token: Token) {
     ]);
 
     const videos = recent?.videos ?? [];
-    const totalViews = analytics.available ? analytics.views : stats.totalViews;
-    const totalLikes = analytics.available
-      ? analytics.likes
-      : videos.reduce((s, v) => s + v.likes, 0);
-    const totalComments = analytics.available
-      ? analytics.comments
-      : videos.reduce((s, v) => s + v.comments, 0);
-    const totalShares = analytics.shares;
-    const averageEngagementRate =
-      totalViews > 0
-        ? ((totalLikes + totalComments + totalShares) / totalViews) * 100
-        : 0;
+    const a = analytics.available ? analytics : null;
+    // With Analytics: period totals. Without: lifetime channel views plus likes/comments of
+    // the recent videos; shares and growth are unknown (null), never 0.
+    const totalViews = a ? a.views : stats.totalViews;
+    const totalLikes = a ? a.likes : recent ? videos.reduce((s, v) => s + v.likes, 0) : null;
+    const totalComments = a ? a.comments : recent ? videos.reduce((s, v) => s + v.comments, 0) : null;
+    const totalShares = a ? a.shares : null;
+    const recentViews = videos.reduce((s, v) => s + v.views, 0);
+    const averageEngagementRate = a
+      ? (a.views > 0 ? ((a.likes + a.comments + a.shares) / a.views) * 100 : null)
+      // rate from the same videos' own views (not lifetime channel views)
+      : recentViews > 0
+        ? (videos.reduce((s, v) => s + v.likes + v.comments, 0) / recentViews) * 100
+        : null;
 
     return {
       platform: "youtube",
@@ -167,11 +172,11 @@ async function buildYoutubeAnalytics(token: Token) {
       totalLikes,
       totalComments,
       totalShares,
-      averageEngagementRate: parseFloat(averageEngagementRate.toFixed(2)),
+      averageEngagementRate: roundRate(averageEngagementRate),
       followerCount: stats.subscribers,
-      growthRate: stats.subscribers > 0
-        ? parseFloat((((analytics.subscribersGained - analytics.subscribersLost) / stats.subscribers) * 100).toFixed(2))
-        : 0,
+      growthRate: a && stats.subscribers > 0
+        ? parseFloat((((a.subscribersGained - a.subscribersLost) / stats.subscribers) * 100).toFixed(2))
+        : null,
       topContent: [...videos]
         .sort((a, b) => b.views - a.views)
         .slice(0, 3)
@@ -182,21 +187,21 @@ async function buildYoutubeAnalytics(token: Token) {
           likes: v.likes,
           engagementRate: v.views > 0
             ? parseFloat((((v.likes + v.comments) / v.views) * 100).toFixed(2))
-            : 0,
+            : null,
           platform: "youtube",
         })),
-      normalized,
+      normalized: roundedMetrics(normalized),
       analyticsAvailable: analytics.available,
       analyticsReason: analytics.available
         ? "ok"
         : youtube.hasAnalyticsScope(token.scope)
           ? "upstream_error"
           : "insufficient_scope",
-      watchTimeMinutes: analytics.watchTimeMinutes,
-      thumbnailImpressions: analytics.thumbnailImpressions,
-      thumbnailCtr: parseFloat(analytics.thumbnailCtr.toFixed(4)),
-      subscribersGained: analytics.subscribersGained,
-      subscribersLost: analytics.subscribersLost,
+      watchTimeMinutes: a?.watchTimeMinutes ?? null,
+      thumbnailImpressions: a?.thumbnailImpressions ?? null,
+      thumbnailCtr: roundRate(a?.thumbnailCtr, 4),
+      subscribersGained: a?.subscribersGained ?? null,
+      subscribersLost: a?.subscribersLost ?? null,
       periodDays: analytics.periodDays,
     };
   } catch (err) {

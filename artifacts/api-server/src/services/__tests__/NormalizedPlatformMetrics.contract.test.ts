@@ -13,14 +13,15 @@ import { installFetchMock } from "../../test/fetchMock.js";
 
 const NormalizedPlatformMetricsSchema = z.object({
   platform: z.string().min(1),
-  followers: z.number().int().nonnegative(),
-  totalViews: z.number().nonnegative(),
-  engagementRate: z.number().nonnegative(),
-  reach: z.number().nonnegative(),
-  impressions: z.number().nonnegative(),
-  ctr: z.number().nonnegative(),
-  watchTimeMinutes: z.number().nonnegative(),
-  postsCount: z.number().int().nonnegative(),
+  // null = not reported by the provider (spec 6.9): never 0, never a substitute metric.
+  followers: z.number().int().nonnegative().nullable(),
+  totalViews: z.number().nonnegative().nullable(),
+  engagementRate: z.number().nonnegative().nullable(),
+  reach: z.number().nonnegative().nullable(),
+  impressions: z.number().nonnegative().nullable(),
+  ctr: z.number().nonnegative().nullable(),
+  watchTimeMinutes: z.number().nonnegative().nullable(),
+  postsCount: z.number().int().nonnegative().nullable(),
   periodDays: z.number().int().positive(),
   lastUpdated: z.string().min(1),
 });
@@ -77,6 +78,8 @@ describe("NormalizedPlatformMetrics contract", () => {
     );
     assertContract(metrics, "youtube");
     expect(metrics.watchTimeMinutes).toBe(50);
+    // YouTube Analytics has no unique-reach metric: unknown, not views.
+    expect(metrics.reach).toBeNull();
   });
 
   it("MetaProvider.getFacebookNormalizedMetrics returns a valid object", async () => {
@@ -129,6 +132,9 @@ describe("NormalizedPlatformMetrics contract", () => {
     expect(metrics.impressions).toBe(1000);
     expect(metrics.reach).toBe(700);
     expect(metrics.postsCount).toBe(2);
+    // Views = impressions, never reach as a substitute.
+    expect(metrics.totalViews).toBe(1000);
+    expect(metrics.ctr).toBeNull();
   });
 
   it("MetaProvider.getInstagramNormalizedMetrics returns a valid object", async () => {
@@ -159,10 +165,38 @@ describe("NormalizedPlatformMetrics contract", () => {
 
     const meta = new MetaProvider();
     // Without insights scope the Basic Display path runs.
-    const metrics = await meta.getInstagramNormalizedMetrics(encrypted, null, 28);
+    const metrics = await meta.getInstagramNormalizedMetrics(encrypted, "user_profile,user_media", 28);
     assertContract(metrics, "instagram");
-    expect(metrics.totalViews).toBe(35);
-    expect(metrics.postsCount).toBeGreaterThan(0);
+    // Engagement (likes+comments) is never reported as views; Basic Display has no
+    // followers, views, reach, impressions, CTR or watch time.
+    expect(metrics.totalViews).toBeNull();
+    expect(metrics.followers).toBeNull();
+    expect(metrics.reach).toBeNull();
+    expect(metrics.impressions).toBeNull();
+    expect(metrics.ctr).toBeNull();
+    expect(metrics.watchTimeMinutes).toBeNull();
+    expect(metrics.engagementRate).toBeNull();
+    // Posts in the period (not the lifetime media_count of 12).
+    expect(metrics.postsCount).toBe(1);
+  });
+
+  it("MetaProvider.getFacebookNormalizedMetrics without read_insights reports only followers", async () => {
+    const { restore } = installFetchMock({
+      routes: [
+        {
+          match: (url) => url.includes("/me/accounts"),
+          respond: () => ({ body: { data: [{ id: "page1", followers_count: 250, access_token: "pt" }] } }),
+        },
+      ],
+    });
+    restoreFetch = restore;
+
+    const metrics = await new MetaProvider().getFacebookNormalizedMetrics(encrypted, "pages_show_list", 28);
+    assertContract(metrics, "facebook");
+    expect(metrics.followers).toBe(250);
+    for (const k of ["totalViews", "engagementRate", "reach", "impressions", "ctr", "watchTimeMinutes", "postsCount"] as const) {
+      expect(metrics[k], k).toBeNull();
+    }
   });
 
   it("TikTokProvider returns a valid object", async () => {

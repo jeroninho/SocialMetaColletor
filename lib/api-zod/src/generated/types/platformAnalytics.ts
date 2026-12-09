@@ -14,23 +14,36 @@ import type { TopContentItem } from "./topContentItem";
  */
 export interface PlatformAnalytics {
   platform: string;
-  totalContent?: number;
-  totalViews?: number;
-  totalLikes?: number;
-  totalComments?: number;
-  totalShares?: number;
-  averageEngagementRate?: number;
-  followerCount?: number;
-  growthRate?: number;
+  /** @nullable */
+  totalContent?: number | null;
+  /** @nullable */
+  totalViews?: number | null;
+  /** @nullable */
+  totalLikes?: number | null;
+  /** @nullable */
+  totalComments?: number | null;
+  /** @nullable */
+  totalShares?: number | null;
+  /** @nullable */
+  averageEngagementRate?: number | null;
+  /** @nullable */
+  followerCount?: number | null;
+  /** @nullable */
+  growthRate?: number | null;
   topContent?: TopContentItem[];
   normalized?: NormalizedPlatformMetrics;
   /** Whether real analytics data is available */
   analyticsAvailable: boolean;
   analyticsReason: AnalyticsReason;
-  watchTimeMinutes?: number;
-  thumbnailImpressions?: number;
-  thumbnailCtr?: number;
-  subscribersGained?: number;
-  subscribersLost?: number;
+  /** @nullable */
+  watchTimeMinutes?: number | null;
+  /** @nullable */
+  thumbnailImpressions?: number | null;
+  /** @nullable */
+  thumbnailCtr?: number | null;
+  /** @nullable */
+  subscribersGained?: number | null;
+  /** @nullable */
+  subscribersLost?: number | null;
   periodDays?: number;
 }

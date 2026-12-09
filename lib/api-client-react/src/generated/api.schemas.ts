@@ -72,26 +72,56 @@ export interface YoutubeChannel {
   analyticsAvailable?: boolean;
   /** Period in days the analytics metrics cover */
   periodDays?: number;
-  /** Total minutes watched in period (Analytics API) */
-  watchTimeMinutes?: number;
-  /** Average view duration in seconds (Analytics API) */
-  averageViewDuration?: number;
-  /** Total thumbnail impressions in period (Analytics API) */
-  thumbnailImpressions?: number;
-  /** Click-through rate on thumbnails (0..1) in period (Analytics API) */
-  thumbnailCtr?: number;
-  /** Subscribers gained in period (Analytics API) */
-  subscribersGained?: number;
-  /** Subscribers lost in period (Analytics API) */
-  subscribersLost?: number;
-  /** Views accumulated within the period (Analytics API) */
-  viewsInPeriod?: number;
-  /** Likes within the period (Analytics API) */
-  likesInPeriod?: number;
-  /** Comments within the period (Analytics API) */
-  commentsInPeriod?: number;
-  /** Shares within the period (Analytics API) */
-  sharesInPeriod?: number;
+  /**
+   * Total minutes watched in period (Analytics API)
+   * @nullable
+   */
+  watchTimeMinutes?: number | null;
+  /**
+   * Average view duration in seconds (Analytics API)
+   * @nullable
+   */
+  averageViewDuration?: number | null;
+  /**
+   * Total thumbnail impressions in period (Analytics API)
+   * @nullable
+   */
+  thumbnailImpressions?: number | null;
+  /**
+   * Click-through rate on thumbnails (0..1) in period (Analytics API)
+   * @nullable
+   */
+  thumbnailCtr?: number | null;
+  /**
+   * Subscribers gained in period (Analytics API)
+   * @nullable
+   */
+  subscribersGained?: number | null;
+  /**
+   * Subscribers lost in period (Analytics API)
+   * @nullable
+   */
+  subscribersLost?: number | null;
+  /**
+   * Views accumulated within the period (Analytics API)
+   * @nullable
+   */
+  viewsInPeriod?: number | null;
+  /**
+   * Likes within the period (Analytics API)
+   * @nullable
+   */
+  likesInPeriod?: number | null;
+  /**
+   * Comments within the period (Analytics API)
+   * @nullable
+   */
+  commentsInPeriod?: number | null;
+  /**
+   * Shares within the period (Analytics API)
+   * @nullable
+   */
+  sharesInPeriod?: number | null;
 }
 
 export interface YoutubeVideo {
@@ -173,23 +203,32 @@ export interface TopContentItem {
   title: string;
   views: number;
   likes: number;
-  engagementRate: number;
+  /** @nullable */
+  engagementRate: number | null;
   platform: string;
 }
 
 /**
- * Unified metrics contract that all platforms must satisfy
+ * Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).
  */
 export interface NormalizedPlatformMetrics {
   platform: string;
-  followers: number;
-  totalViews: number;
-  engagementRate: number;
-  reach: number;
-  impressions: number;
-  ctr: number;
-  watchTimeMinutes: number;
-  postsCount: number;
+  /** @nullable */
+  followers: number | null;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  engagementRate: number | null;
+  /** @nullable */
+  reach: number | null;
+  /** @nullable */
+  impressions: number | null;
+  /** @nullable */
+  ctr: number | null;
+  /** @nullable */
+  watchTimeMinutes: number | null;
+  /** @nullable */
+  postsCount: number | null;
   periodDays: number;
   lastUpdated: string;
 }
@@ -199,24 +238,37 @@ export interface NormalizedPlatformMetrics {
  */
 export interface PlatformAnalytics {
   platform: string;
-  totalContent?: number;
-  totalViews?: number;
-  totalLikes?: number;
-  totalComments?: number;
-  totalShares?: number;
-  averageEngagementRate?: number;
-  followerCount?: number;
-  growthRate?: number;
+  /** @nullable */
+  totalContent?: number | null;
+  /** @nullable */
+  totalViews?: number | null;
+  /** @nullable */
+  totalLikes?: number | null;
+  /** @nullable */
+  totalComments?: number | null;
+  /** @nullable */
+  totalShares?: number | null;
+  /** @nullable */
+  averageEngagementRate?: number | null;
+  /** @nullable */
+  followerCount?: number | null;
+  /** @nullable */
+  growthRate?: number | null;
   topContent?: TopContentItem[];
   normalized?: NormalizedPlatformMetrics;
   /** Whether real analytics data is available */
   analyticsAvailable: boolean;
   analyticsReason: AnalyticsReason;
-  watchTimeMinutes?: number;
-  thumbnailImpressions?: number;
-  thumbnailCtr?: number;
-  subscribersGained?: number;
-  subscribersLost?: number;
+  /** @nullable */
+  watchTimeMinutes?: number | null;
+  /** @nullable */
+  thumbnailImpressions?: number | null;
+  /** @nullable */
+  thumbnailCtr?: number | null;
+  /** @nullable */
+  subscribersGained?: number | null;
+  /** @nullable */
+  subscribersLost?: number | null;
   periodDays?: number;
 }
 
@@ -231,11 +283,16 @@ export interface PlatformBreakdown {
 export interface DashboardSummary {
   totalPlatforms: number;
   connectedPlatforms: number;
-  totalFollowers: number;
-  totalContent: number;
-  totalViews: number;
-  totalEngagements: number;
-  averageEngagementRate: number;
+  /** @nullable */
+  totalFollowers: number | null;
+  /** @nullable */
+  totalContent: number | null;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  totalEngagements: number | null;
+  /** @nullable */
+  averageEngagementRate: number | null;
   platformBreakdown: PlatformBreakdown[];
   lastSyncAt?: string;
 }
@@ -246,10 +303,20 @@ export interface MetadataEntry {
   contentType: string;
   contentId: string;
   title?: string;
-  views: number;
-  likes: number;
-  comments: number;
-  shares?: number;
+  /** @nullable */
+  views: number | null;
+  /** @nullable */
+  likes: number | null;
+  /** @nullable */
+  comments: number | null;
+  /** @nullable */
+  shares?: number | null;
+  /** @nullable */
+  impressions?: number | null;
+  /** @nullable */
+  reach?: number | null;
+  /** @nullable */
+  engagementRate?: number | null;
   collectedAt: string;
 }
 
@@ -260,11 +327,16 @@ export interface RecentMetadataList {
 
 export interface TrendDataPoint {
   date: string;
-  youtube: number;
-  instagram: number;
-  facebook: number;
-  tiktok: number;
-  twitter: number;
+  /** @nullable */
+  youtube: number | null;
+  /** @nullable */
+  instagram: number | null;
+  /** @nullable */
+  facebook: number | null;
+  /** @nullable */
+  tiktok: number | null;
+  /** @nullable */
+  twitter: number | null;
 }
 
 export interface EngagementTrends {
@@ -480,19 +552,29 @@ export interface ComparatorPeriod {
 
 export interface ComparatorDataPoint {
   date: string;
-  views: number;
-  likes: number;
-  comments: number;
-  shares: number;
-  engagementRate: number;
+  /** @nullable */
+  views: number | null;
+  /** @nullable */
+  likes: number | null;
+  /** @nullable */
+  comments: number | null;
+  /** @nullable */
+  shares: number | null;
+  /** @nullable */
+  engagementRate: number | null;
 }
 
 export interface ComparatorSummary {
-  totalViews: number;
-  totalLikes: number;
-  totalComments: number;
-  totalShares: number;
-  avgEngagementRate: number;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  totalLikes: number | null;
+  /** @nullable */
+  totalComments: number | null;
+  /** @nullable */
+  totalShares: number | null;
+  /** @nullable */
+  avgEngagementRate: number | null;
   /**
    * Not tracked in collected metadata; null means unknown
    * @nullable

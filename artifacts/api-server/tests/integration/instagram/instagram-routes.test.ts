@@ -130,7 +130,7 @@ describe("GET /api/instagram/analytics", () => {
     expect(res.body.error).toBe("not_connected");
   });
 
-  it("returns normalized analytics from the provider on the happy path", async () => {
+  it("Basic Display token: real post count only; views/followers unknown and analytics unavailable", async () => {
     tokenStore.rows = [
       makeToken({ platform: "instagram", connected: true, scope: "user_profile,user_media" }),
     ];
@@ -164,9 +164,13 @@ describe("GET /api/instagram/analytics", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.totalContent).toBe(2);
-    expect(res.body.totalViews).toBe(175);
-    expect(res.body.analyticsAvailable).toBe(true);
-    expect(res.body.analyticsReason).toBe("ok");
+    // likes+comments (175) must never be reported as views (spec 6.9).
+    expect(res.body.totalViews).toBeNull();
+    expect(res.body.followerCount).toBeNull();
+    expect(res.body.averageEngagementRate).toBeNull();
+    expect(res.body.totalLikes).toBeUndefined();
+    expect(res.body.analyticsAvailable).toBe(false);
+    expect(res.body.analyticsReason).toBe("insufficient_scope");
   });
 
   it("falls back with analyticsReason=upstream_error when the provider call fails", async () => {

@@ -8,10 +8,11 @@ export interface TikTokUserInfo {
   openId: string;
   username: string;
   displayName: string;
-  followerCount: number;
-  followingCount: number;
-  likesCount: number;
-  videoCount: number;
+  /** null when the granted scopes do not expose the count (user.info.stats). */
+  followerCount: number | null;
+  followingCount: number | null;
+  likesCount: number | null;
+  videoCount: number | null;
   avatarUrl?: string;
 }
 
@@ -57,10 +58,10 @@ export class TikTokProvider {
       openId: u.open_id,
       username: u.username,
       displayName: u.display_name,
-      followerCount: u.follower_count ?? 0,
-      followingCount: u.following_count ?? 0,
-      likesCount: u.likes_count ?? 0,
-      videoCount: u.video_count ?? 0,
+      followerCount: u.follower_count ?? null,
+      followingCount: u.following_count ?? null,
+      likesCount: u.likes_count ?? null,
+      videoCount: u.video_count ?? null,
       avatarUrl: u.avatar_url,
     };
   }
@@ -109,41 +110,37 @@ export class TikTokProvider {
   ): Promise<NormalizedPlatformMetrics> {
     const user = await this.getUserInfo(encryptedToken);
 
-    let totalViews = 0;
-    let engagement = 0;
-    let postsCount = user.videoCount;
+    // Unknown (null) unless the video list is readable for the period.
+    let totalViews: number | null = null;
+    let engagement: number | null = null;
+    let postsCount: number | null = null;
     if (this.hasVideoListScope(scope)) {
       try {
         const videos = await this.getRecentVideos(encryptedToken, 20);
         const since = Date.now() - periodDays * 86400_000;
         const recent = videos.filter((v) => new Date(v.createTime).getTime() >= since);
-        const pool = recent.length > 0 ? recent : videos;
-        totalViews = pool.reduce((s, v) => s + v.viewCount, 0);
-        engagement = pool.reduce((s, v) => s + v.likeCount + v.commentCount + v.shareCount, 0);
-        postsCount = recent.length > 0 ? recent.length : user.videoCount;
+        totalViews = recent.reduce((s, v) => s + v.viewCount, 0);
+        engagement = recent.reduce((s, v) => s + v.likeCount + v.commentCount + v.shareCount, 0);
+        postsCount = recent.length;
       } catch {
-        // ignore — fall through to user-level totals
+        // video list unavailable — metrics stay unknown
       }
     }
 
-    if (totalViews === 0) {
-      // Best-effort fallback: use lifetime likes as a proxy for engagement and
-      // leave totalViews at 0 so the dashboard can flag analytics as
-      // unavailable for this period.
-      engagement = user.likesCount;
-    }
-
-    const engagementRate = totalViews > 0 ? (engagement / totalViews) * 100 : 0;
+    const engagementRate =
+      engagement != null && totalViews != null && totalViews > 0
+        ? (engagement / totalViews) * 100
+        : null;
 
     return {
       platform: "tiktok",
       followers: user.followerCount,
       totalViews,
       engagementRate,
-      reach: totalViews,
-      impressions: totalViews,
-      ctr: 0,
-      watchTimeMinutes: 0,
+      reach: null,
+      impressions: null,
+      ctr: null,
+      watchTimeMinutes: null,
       postsCount,
       periodDays,
       lastUpdated: new Date().toISOString(),

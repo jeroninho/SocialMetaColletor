@@ -74,6 +74,8 @@ describe("POST /api/fetch-metadata edge cases", () => {
     expect(res.body.thumbnailUrl).toBe("https://cdn.example.com/img.jpg");
     expect(res.body.historyId).toBe(1);
     expect(state.historyRows).toHaveLength(1);
+    // Counts the page does not expose are stored as null (unknown), never 0.
+    expect(state.historyRows[0]).toMatchObject({ views: null, likes: null, comments: null, shares: null });
   });
 
   it("returns 500 fetch_failed when the upstream responds with a non-200 status", async () => {

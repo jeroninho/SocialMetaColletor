@@ -18,7 +18,8 @@ export interface TwitterTweet {
   id: string;
   text: string;
   createdAt: string;
-  impressionCount: number;
+  /** null when the API did not return impressions for the tweet. */
+  impressionCount: number | null;
   likeCount: number;
   retweetCount: number;
   replyCount: number;
@@ -94,7 +95,7 @@ export class TwitterProvider {
         id: t.id,
         text: t.text,
         createdAt: t.created_at,
-        impressionCount: npm.impression_count ?? pm.impression_count ?? 0,
+        impressionCount: npm.impression_count ?? pm.impression_count ?? null,
         likeCount: pm.like_count ?? 0,
         retweetCount: pm.retweet_count ?? 0,
         replyCount: pm.reply_count ?? 0,
@@ -111,37 +112,44 @@ export class TwitterProvider {
   ): Promise<NormalizedPlatformMetrics> {
     const user = await this.getUserInfo(encryptedToken);
 
-    let impressions = 0;
-    let engagement = 0;
-    let postsInPeriod = 0;
+    let impressions: number | null = null;
+    let engagement: number | null = null;
+    let postsInPeriod: number | null = null;
     if (this.hasReadScope(scope)) {
       try {
         const tweets = await this.getRecentTweets(encryptedToken, user.id, 100);
         const since = Date.now() - periodDays * 86400_000;
         const recent = tweets.filter((t) => new Date(t.createdAt).getTime() >= since);
-        impressions = recent.reduce((s, t) => s + t.impressionCount, 0);
+        // Impressions only when every tweet reported them (a partial sum would understate).
+        impressions = recent.every((t) => t.impressionCount != null)
+          ? recent.reduce((s, t) => s + (t.impressionCount ?? 0), 0)
+          : null;
         engagement = recent.reduce(
           (s, t) => s + t.likeCount + t.retweetCount + t.replyCount + t.quoteCount,
           0,
         );
         postsInPeriod = recent.length;
       } catch {
-        // leave zeros — analyticsAvailable will be false
+        // tweets unavailable — metrics stay unknown
       }
     }
 
-    const engagementRate = impressions > 0 ? (engagement / impressions) * 100 : 0;
+    const engagementRate =
+      engagement != null && impressions != null && impressions > 0
+        ? (engagement / impressions) * 100
+        : null;
 
     return {
       platform: "twitter",
       followers: user.followersCount,
+      // X reports impressions as a post's "views".
       totalViews: impressions,
       engagementRate,
-      reach: impressions,
+      reach: null,
       impressions,
-      ctr: 0,
-      watchTimeMinutes: 0,
-      postsCount: postsInPeriod || user.tweetCount,
+      ctr: null,
+      watchTimeMinutes: null,
+      postsCount: postsInPeriod,
       periodDays,
       lastUpdated: new Date().toISOString(),
     };

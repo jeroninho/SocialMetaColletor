@@ -77,13 +77,13 @@ describe("dashboard cache resilience", () => {
     expect(a.status).toBe(200);
 
     // The stored entry lives under the workspace prefix...
-    expect(await cacheGet("ws:ws-test-1:dashboard:summary:v2")).not.toBeNull();
+    expect(await cacheGet("ws:ws-test-1:dashboard:summary:v3")).not.toBeNull();
     // ...no unprefixed dashboard key leaks, and another workspace has nothing cached.
-    expect(await cacheGet("dashboard:summary:v2")).toBeNull();
-    expect(await cacheGet("ws:ws-test-2:dashboard:summary:v2")).toBeNull();
+    expect(await cacheGet("dashboard:summary:v3")).toBeNull();
+    expect(await cacheGet("ws:ws-test-2:dashboard:summary:v3")).toBeNull();
 
     // A different workspace computes its own summary instead of reading ws-test-1's entry.
-    await cacheSet("ws:ws-test-1:dashboard:summary:v2", JSON.stringify({ marker: "ws1-only" }), 60);
+    await cacheSet("ws:ws-test-1:dashboard:summary:v3", JSON.stringify({ marker: "ws1-only" }), 60);
     const b = await asMember(app, { workspaceId: "ws-test-2", userId: "user-2" }).get("/api/dashboard/summary");
     expect(b.status).toBe(200);
     expect(b.body.marker).toBeUndefined();

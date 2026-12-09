@@ -3,6 +3,7 @@ import type { Token } from "@workspace/db";
 import { ListFacebookPostsQueryParams } from "@workspace/api-zod";
 import { MetaProvider } from "../services/MetaProvider.js";
 import { cached, wsKey } from "../services/RedisClient.js";
+import { analyticsFromNormalized } from "../services/platformAnalytics.js";
 import { requireConnectedToken } from "../services/workspaceData.js";
 
 const router = Router();
@@ -82,20 +83,7 @@ async function buildFacebookAnalytics(
 ) {
   try {
     const normalized = await meta.getFacebookNormalizedMetrics(token.accessToken, token.scope, 28);
-    const hasInsights = meta.hasFacebookInsightsScope(token.scope);
-    const hasSignal = normalized.totalViews > 0 || normalized.impressions > 0;
-    return {
-      platform: "facebook",
-      totalContent: normalized.postsCount,
-      totalViews: normalized.totalViews,
-      totalLikes: Math.round((normalized.engagementRate / 100) * normalized.totalViews),
-      averageEngagementRate: parseFloat(normalized.engagementRate.toFixed(2)),
-      followerCount: normalized.followers,
-      normalized,
-      analyticsAvailable: hasInsights && hasSignal,
-      analyticsReason: !hasInsights ? "insufficient_scope" : !hasSignal ? "no_signal" : "ok",
-      periodDays: normalized.periodDays,
-    };
+    return analyticsFromNormalized("facebook", normalized, meta.hasFacebookInsightsScope(token.scope));
   } catch (err) {
     req.log.error({ err }, "facebook analytics failed");
     return { platform: "facebook", analyticsAvailable: false, analyticsReason: "upstream_error" };

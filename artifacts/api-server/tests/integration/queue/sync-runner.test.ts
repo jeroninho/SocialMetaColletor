@@ -26,6 +26,10 @@ vi.mock("../../../src/services/workspaceData.js", () => ({
 }));
 
 const ytEngagement = vi.fn();
+const igEngagement = vi.fn(async () => ({ posts: [] as unknown[] }));
+const fbEngagement = vi.fn(async () => ({
+  posts: [{ postId: "p1", caption: "hi", likes: 2, comments: 1, shares: 1, reach: 100 }] as unknown[],
+}));
 vi.mock("../../../src/services/YouTubeProvider.js", () => ({
   YouTubeProvider: vi.fn(function YT() {
     return {
@@ -37,10 +41,8 @@ vi.mock("../../../src/services/YouTubeProvider.js", () => ({
 vi.mock("../../../src/services/MetaProvider.js", () => ({
   MetaProvider: vi.fn(function MP() {
     return {
-      getInstagramRecentEngagement: vi.fn(async () => ({ posts: [] })),
-      getFacebookRecentEngagement: vi.fn(async () => ({
-        posts: [{ postId: "p1", caption: "hi", likes: 2, comments: 1, shares: 1, reach: 100 }],
-      })),
+      getInstagramRecentEngagement: igEngagement,
+      getFacebookRecentEngagement: fbEngagement,
     };
   }),
 }));
@@ -83,6 +85,47 @@ describe("syncWorkspace", () => {
   });
 });
 
+describe("syncWorkspace — unknown metrics are stored as null, never 0 (spec 6.9)", () => {
+  it("YouTube video rows: shares/impressions/reach null; rate from known values only", async () => {
+    state.tokens.set("youtube", { connected: true, accessToken: "t", scope: null });
+    ytEngagement.mockResolvedValue({
+      videos: [
+        { videoId: "v1", title: "T", views: 200, likes: 10, comments: 10 },
+        { videoId: "v0", title: "Z", views: 0, likes: 0, comments: 0 },
+      ],
+    });
+    await syncWorkspace("ws-a", ["youtube"]);
+    expect(state.inserted[0]).toMatchObject({
+      views: 200, likes: 10, comments: 10, shares: null, impressions: null, reach: null, engagementRate: 10,
+    });
+    expect(state.inserted[1]).toMatchObject({ views: 0, engagementRate: null });
+  });
+
+  it("Instagram rows: views/impressions/reach/shares/engagementRate null (not reported)", async () => {
+    state.tokens.set("instagram", { connected: true, accessToken: "t", scope: null });
+    igEngagement.mockResolvedValueOnce({
+      posts: [{ postId: "m1", caption: "c", likes: 5, comments: 2, shares: null, reach: null }],
+    });
+    await syncWorkspace("ws-a", ["instagram"]);
+    expect(state.inserted[0]).toMatchObject({
+      platform: "instagram", likes: 5, comments: 2,
+      views: null, impressions: null, reach: null, shares: null, engagementRate: null,
+    });
+  });
+
+  it("Facebook rows: shares kept, views/impressions/reach/engagementRate null when reach unknown", async () => {
+    state.tokens.set("facebook", { connected: true, accessToken: "t", scope: null });
+    fbEngagement.mockResolvedValueOnce({
+      posts: [{ postId: "p1", caption: "c", likes: 3, comments: 1, shares: 4, reach: null }],
+    });
+    await syncWorkspace("ws-a", ["facebook"]);
+    expect(state.inserted[0]).toMatchObject({
+      platform: "facebook", likes: 3, comments: 1, shares: 4,
+      views: null, impressions: null, reach: null, engagementRate: null,
+    });
+  });
+});
+
 describe("scheduler timer", () => {
   it("fires syncWorkspace with the schedule's workspace_id and updates lastRunAt", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -95,6 +138,20 @@ describe("scheduler timer", () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     expect(spy).toHaveBeenCalledWith("ws-sched", ["youtube"]);
     expect(state.updated).toBe(1);
+    vi.clearAllTimers();
+  });
+
+  it("does not set lastRunAt when every platform failed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const runner = await import("../../../src/services/syncRunner.js");
+    vi.spyOn(runner, "syncWorkspace").mockResolvedValue([
+      { platform: "youtube", status: "failed", inserted: 0, error: "boom" },
+    ]);
+    state.schedule = { id: 8, workspaceId: "ws-sched", enabled: true, intervalMinutes: 10, platforms: "youtube" };
+    const { rehydrateSchedules } = await import("../../../src/routes/scheduler.js");
+    await rehydrateSchedules();
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(state.updated).toBe(0);
     vi.clearAllTimers();
   });
 });

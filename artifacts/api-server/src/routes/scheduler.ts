@@ -1,14 +1,15 @@
 import { Router } from "express";
 import { eq, desc, and, count, sql } from "drizzle-orm";
 import { db, syncSchedulesTable } from "@workspace/db";
-import { syncWorkspace } from "../services/syncRunner.js";
+import { SYNC_SUPPORTED_PLATFORMS, syncWorkspace } from "../services/syncRunner.js";
 import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
 
 export const activeTimers = new Map<number, NodeJS.Timeout>();
 
-const VALID_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
+// Only platforms the sync runner can collect (tiktok/twitter would always fail with "Sync not supported").
+const VALID_PLATFORMS: readonly string[] = SYNC_SUPPORTED_PLATFORMS;
 const MAX_INTERVAL = 1440;
 const MIN_INTERVAL = 5;
 const MAX_SCHEDULES_PER_WORKSPACE = 5;
@@ -24,8 +25,14 @@ function scheduleSync(scheduleId: number, workspaceId: string, intervalMinutes: 
         return;
       }
       const results = await syncWorkspace(schedule[0].workspaceId, platforms);
-      for (const r of results.filter((x) => x.status === "failed")) {
+      const failed = results.filter((x) => x.status === "failed");
+      for (const r of failed) {
         console.warn(`[Scheduler] ${r.platform} failed: ${r.error}`);
+      }
+      if (results.length > 0 && failed.length === results.length) {
+        // Nothing synced: keep the previous lastRunAt so the UI does not report a successful run.
+        console.error(`[Scheduler] Auto-sync failed for every platform (schedule ${scheduleId}): ${platforms.join(", ")}`);
+        return;
       }
       await db.update(syncSchedulesTable).set({ lastRunAt: new Date() }).where(eq(syncSchedulesTable.id, scheduleId));
       console.log(`[Scheduler] Auto-sync executed for platforms: ${platforms.join(", ")}`);
@@ -86,9 +93,16 @@ router.post("/scheduler/schedules", requireRole("editor"), async (req, res) => {
     return;
   }
 
+  if (!Array.isArray(platforms) || platforms.some((p) => typeof p !== "string")) {
+    res.status(400).json({ error: "Platforms must be an array of strings" });
+    return;
+  }
+
   const invalidPlatforms = platforms.filter((p) => !VALID_PLATFORMS.includes(p));
   if (invalidPlatforms.length > 0) {
-    res.status(400).json({ error: `Invalid platforms: ${invalidPlatforms.join(", ")}` });
+    res.status(400).json({
+      error: `Invalid or unsupported platforms: ${invalidPlatforms.join(", ")}. Supported: ${VALID_PLATFORMS.join(", ")}`,
+    });
     return;
   }
 

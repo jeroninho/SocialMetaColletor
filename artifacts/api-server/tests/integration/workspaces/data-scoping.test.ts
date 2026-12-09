@@ -117,6 +117,16 @@ describe("scheduler: roles and workspace ownership", () => {
   });
 });
 
+describe("scheduler: only platforms the sync runner supports", () => {
+  it("rejects tiktok/twitter (the runner throws 'Sync not supported') with 400 and inserts nothing", async () => {
+    for (const platforms of [["tiktok"], ["youtube", "twitter"], ["nope"]]) {
+      const res = await asMember(app, { role: "editor" }).post("/api/scheduler/schedules").send({ platforms, intervalMinutes: 30 });
+      expect(res.status, platforms.join(",")).toBe(400);
+    }
+    expect(state.inserted).toHaveLength(0);
+  });
+});
+
 describe("scheduler: cross-workspace delete", () => {
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 

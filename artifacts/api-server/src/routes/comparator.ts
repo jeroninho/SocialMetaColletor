@@ -3,6 +3,7 @@ import { and, eq, gte, lt } from "drizzle-orm";
 import { db, metadataTable } from "@workspace/db";
 import { cached, wsKey } from "../services/RedisClient.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
+import { avgKnown, dayOf, latestSnapshots, sumKnown } from "../services/metadataAggregation.js";
 
 const router = Router();
 
@@ -18,39 +19,44 @@ function isValidDate(dateStr: string): boolean {
 
 type MetadataRow = typeof metadataTable.$inferSelect;
 
-/** Aggregates the workspace's collected metadata rows into per-day data points. Real rows only. */
+const round2 = (v: number | null) => (v == null ? null : parseFloat(v.toFixed(2)));
+
+/**
+ * Aggregates the workspace's collected metadata rows into per-day data points. Real rows only.
+ * Each sync stores a new snapshot with running totals, so a day uses only the latest snapshot
+ * of each content, and the period summary uses the latest snapshot of each content in the
+ * period. Unknown metrics stay null (never 0).
+ */
 function buildPeriodData(platform: string, startDate: string, endDate: string, rows: MetadataRow[]) {
   const days = Math.max(1, Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400_000));
 
   const byDay = new Map<string, MetadataRow[]>();
-  for (const r of rows) {
-    const day = r.collectedAt.toISOString().split("T")[0]!;
+  for (const r of latestSnapshots(rows, true)) {
+    const day = dayOf(r);
     byDay.set(day, [...(byDay.get(day) ?? []), r]);
   }
-
-  const avg = (list: MetadataRow[]) =>
-    list.length > 0 ? list.reduce((s, r) => s + r.engagementRate, 0) / list.length : 0;
 
   const points = [...byDay.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, list]) => ({
       date,
-      views: list.reduce((s, r) => s + r.views, 0),
-      likes: list.reduce((s, r) => s + r.likes, 0),
-      comments: list.reduce((s, r) => s + r.comments, 0),
-      shares: list.reduce((s, r) => s + r.shares, 0),
-      engagementRate: parseFloat(avg(list).toFixed(2)),
+      views: sumKnown(list.map((r) => r.views)),
+      likes: sumKnown(list.map((r) => r.likes)),
+      comments: sumKnown(list.map((r) => r.comments)),
+      shares: sumKnown(list.map((r) => r.shares)),
+      engagementRate: round2(avgKnown(list.map((r) => r.engagementRate))),
     }));
 
+  const latest = latestSnapshots(rows, false);
   return {
     platform,
     period: { startDate, endDate, days },
     summary: {
-      totalViews: points.reduce((s, p) => s + p.views, 0),
-      totalLikes: points.reduce((s, p) => s + p.likes, 0),
-      totalComments: points.reduce((s, p) => s + p.comments, 0),
-      totalShares: points.reduce((s, p) => s + p.shares, 0),
-      avgEngagementRate: parseFloat(avg(rows).toFixed(2)),
+      totalViews: sumKnown(latest.map((r) => r.views)),
+      totalLikes: sumKnown(latest.map((r) => r.likes)),
+      totalComments: sumKnown(latest.map((r) => r.comments)),
+      totalShares: sumKnown(latest.map((r) => r.shares)),
+      avgEngagementRate: round2(avgKnown(latest.map((r) => r.engagementRate))),
       // Not tracked in collected metadata: reported as unknown instead of invented.
       followers: null,
       growthRate: null,
@@ -92,7 +98,7 @@ router.get("/comparator", async (req, res) => {
   }
 
   const workspaceId = req.workspace!.id;
-  const key = wsKey(workspaceId, `comparator:${[...platforms].sort().join(",")}:${effectiveStart}:${effectiveEnd}`);
+  const key = wsKey(workspaceId, `comparator:v2:${[...platforms].sort().join(",")}:${effectiveStart}:${effectiveEnd}`);
   let hit = false;
   const payload = await cached(
     key,

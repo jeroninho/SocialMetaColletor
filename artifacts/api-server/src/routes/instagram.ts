@@ -3,6 +3,7 @@ import type { Token } from "@workspace/db";
 import { ListInstagramMediaQueryParams } from "@workspace/api-zod";
 import { MetaProvider } from "../services/MetaProvider.js";
 import { cached, wsKey } from "../services/RedisClient.js";
+import { analyticsFromNormalized } from "../services/platformAnalytics.js";
 import { requireConnectedToken } from "../services/workspaceData.js";
 
 const router = Router();
@@ -83,20 +84,7 @@ async function buildInstagramAnalytics(
 ) {
   try {
     const normalized = await meta.getInstagramNormalizedMetrics(token.accessToken, token.scope, 28);
-    const hasScope = meta.hasInstagramInsightsScope(token.scope);
-    const hasSignal = normalized.totalViews > 0 || normalized.postsCount > 0;
-    return {
-      platform: "instagram",
-      totalContent: normalized.postsCount,
-      totalViews: normalized.totalViews,
-      totalLikes: Math.round((normalized.engagementRate / 100) * normalized.totalViews),
-      averageEngagementRate: parseFloat(normalized.engagementRate.toFixed(2)),
-      followerCount: normalized.followers,
-      normalized,
-      analyticsAvailable: hasScope && hasSignal,
-      analyticsReason: !hasScope ? "insufficient_scope" : !hasSignal ? "no_signal" : "ok",
-      periodDays: normalized.periodDays,
-    };
+    return analyticsFromNormalized("instagram", normalized, meta.hasInstagramInsightsScope(token.scope));
   } catch (err) {
     req.log.error({ err }, "instagram analytics failed");
     return { platform: "instagram", analyticsAvailable: false, analyticsReason: "upstream_error" };
