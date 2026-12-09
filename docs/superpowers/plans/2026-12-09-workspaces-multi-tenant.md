@@ -41,7 +41,7 @@
 
 ---
 
-### Tarefa 1: Schema e migrations versionadas
+### Task 1: Schema e migrations versionadas
 
 **Arquivos:**
 - Criar: `lib/db/src/schema/workspaces.ts`, `lib/db/migrations/` (gerado), `lib/db/scripts/mark-baseline.ts`
@@ -129,7 +129,7 @@ O backend ainda compila? Não necessariamente. As Tarefas 2 a 6 corrigem os usos
 
 ---
 
-### Tarefa 2: Contexto de workspace, papéis e helpers de teste
+### Task 2: Contexto de workspace, papéis e helpers de teste
 
 **Arquivos:**
 - Criar: `artifacts/api-server/src/services/membership.ts`, `artifacts/api-server/src/middleware/workspace.ts`, `artifacts/api-server/tests/utils/memberships.ts`, `artifacts/api-server/tests/unit/auth/workspace-middleware.test.ts`
@@ -182,7 +182,7 @@ Rode `pnpm --filter @workspace/api-server run test`. Esperado: verde, exceto os 
 
 ---
 
-### Tarefa 3: Workspaces, membros, convites e workspace pessoal
+### Task 3: Workspaces, membros, convites e workspace pessoal
 
 **Arquivos:**
 - Criar: `src/services/workspaces.ts`, `src/services/invites.ts`, `src/routes/workspaces.ts`, `src/routes/invites.ts`, `tests/integration/workspaces/workspaces.live.test.ts`, `tests/integration/workspaces/invites.live.test.ts`
@@ -234,7 +234,7 @@ Os routers são montados em `index.ts` depois do `optionalAuth` e **antes** do `
 
 ---
 
-### Tarefa 4: Rotas de dados por workspace, cache por workspace e fim dos dados falsos
+### Task 4: Rotas de dados por workspace, cache por workspace e fim dos dados falsos
 
 **Arquivos:**
 - Criar: `src/services/workspaceData.ts`
@@ -276,7 +276,7 @@ Regras:
 
 ---
 
-### Tarefa 5: OAuth por workspace
+### Task 5: OAuth por workspace
 
 **Arquivos:**
 - Modificar: `src/routes/oauth.ts`, `tests/integration/auth/oauth/*.test.ts`, `tests/integration/auth/oauth/callback-persistence.live.test.ts`, `tests/e2e/oauth.flow.test.ts`
@@ -312,7 +312,7 @@ Regras:
 
 ---
 
-### Tarefa 6: Sync runner por workspace (fila e agendador)
+### Task 6: Sync runner por workspace (fila e agendador)
 
 **Arquivos:**
 - Criar: `src/services/syncRunner.ts`, `tests/integration/queue/sync-runner.test.ts`
@@ -345,7 +345,7 @@ Regras:
 
 ---
 
-### Tarefa 7: Teste de isolamento entre workspaces (Postgres real)
+### Task 7: Teste de isolamento entre workspaces (Postgres real)
 
 **Arquivos:**
 - Criar: `tests/integration/workspaces/isolation.live.test.ts`, `tests/utils/route-inventory.ts`
@@ -367,7 +367,7 @@ Regras:
 
 ---
 
-### Tarefa 8: Especificação da API, cliente gerado e cabeçalho no front
+### Task 8: Especificação da API, cliente gerado e cabeçalho no front
 
 **Arquivos:**
 - Modificar:
@@ -392,7 +392,7 @@ Regras:
 
 ---
 
-### Tarefa 9: Front: workspace ativo, seletor, membros e convites
+### Task 9: Front: workspace ativo, seletor, membros e convites
 
 **Arquivos:**
 - Criar: `src/context/workspace.tsx`, `src/components/workspace-switcher.tsx`, `src/pages/workspace-members.tsx`, `src/pages/invite.tsx`
@@ -429,7 +429,7 @@ Comportamentos:
 
 ---
 
-### Tarefa 10: Front: estado "não conectado" e interface por papel
+### Task 10: Front: estado "não conectado" e interface por papel
 
 **Arquivos:**
 - Criar: `src/components/connect-platform.tsx`
@@ -462,7 +462,7 @@ Regras:
 
 ---
 
-### Tarefa 11: Fechamento
+### Task 11: Fechamento
 
 - [ ] Rode a suíte inteira: `pnpm --filter @workspace/api-server run test`, `pnpm --filter @workspace/api-server run test:live` e `pnpm --filter @workspace/db run test`. Esperado: tudo verde. Os `.live` devem rodar, não ser pulados.
 - [ ] Rode `pnpm run build` (já inclui o typecheck). Esperado: sem erros.
