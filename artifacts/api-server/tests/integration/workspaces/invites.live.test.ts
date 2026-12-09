@@ -89,6 +89,18 @@ describe.skipIf(!liveAvailable)("workspace invites — live Postgres", () => {
     expect(await roleOf(wsId, "guest")).toBe("viewer");
   });
 
+  it("never builds an invite link from an unsafe APP_BASE_URL (validated like OAuth redirects)", async () => {
+    const { owner, wsId } = await setup();
+    process.env["APP_BASE_URL"] = "javascript:alert(1)//";
+    try {
+      const res = await as(owner).post(`/api/workspaces/${wsId}/invites`).send({ role: "viewer" });
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).not.toContain("javascript:");
+    } finally {
+      process.env["APP_BASE_URL"] = "http://app.test";
+    }
+  });
+
   it("only editor or viewer invites can be created", async () => {
     const { owner, wsId } = await setup();
     const res = await as(owner).post(`/api/workspaces/${wsId}/invites`).send({ role: "owner" });

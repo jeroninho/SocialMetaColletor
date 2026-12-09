@@ -6,6 +6,7 @@ import { encryptToken, decryptToken } from "../utils/crypto.js";
 import { cached, cacheDelByPattern, wsKey } from "../services/RedisClient.js";
 import { workspaceContext, requireRole } from "../middleware/workspace.js";
 import { getMembershipRole, roleAtLeast } from "../services/membership.js";
+import { getBaseUrl } from "../utils/base-url.js";
 
 type TokenUpsertValues = {
   platform: string;
@@ -131,21 +132,6 @@ function consumeConnectNonce(nonce: string): { userId: string; workspaceId: stri
   connectNonceStore.delete(nonce);
   if (entry.expiresAt < Date.now()) return null;
   return { userId: entry.userId, workspaceId: entry.workspaceId };
-}
-
-function getBaseUrl(): string {
-  const configuredUrl = process.env.APP_BASE_URL?.trim();
-  if (!configuredUrl) return "http://localhost:5173";
-
-  try {
-    const url = new URL(configuredUrl);
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      throw new Error("unsupported protocol");
-    }
-    return url.toString().replace(/\/$/, "");
-  } catch {
-    throw new Error("APP_BASE_URL must be an absolute http(s) URL.");
-  }
 }
 
 function getCallbackUrl(platform: string): string {

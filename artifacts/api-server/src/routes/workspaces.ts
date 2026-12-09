@@ -18,6 +18,7 @@ import {
   listUserWorkspaces,
 } from "../services/workspaces.js";
 import { createInvite } from "../services/invites.js";
+import { getBaseUrl } from "../utils/base-url.js";
 
 const router = Router();
 
@@ -243,12 +244,14 @@ router.post("/workspaces/:id/invites", authMiddleware, memberOf("owner"), async 
   const parsed = InviteBody.safeParse(req.body);
   if (!parsed.success) return validationError(res, parsed.error);
   try {
+    // Same validated base as the OAuth redirects (absolute http(s) only); checked before
+    // creating the invite so a misconfiguration does not leave an unusable invite behind.
+    const base = getBaseUrl();
     const { invite, token } = await createInvite({
       workspaceId: req.workspace!.id,
       role: parsed.data.role,
       createdBy: req.user!.sub,
     });
-    const base = (process.env["APP_BASE_URL"] ?? "http://localhost:5173").replace(/\/+$/, "");
     res.status(201).json({
       invite: { id: invite.id, role: invite.role, expiresAt: invite.expiresAt },
       url: `${base}/convite/${token}`,
