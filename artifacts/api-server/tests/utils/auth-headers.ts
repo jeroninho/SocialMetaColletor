@@ -15,8 +15,8 @@ export function bearerForUser(payload: Partial<JwtPayload> & { sub: string }): s
 }
 
 /**
- * Global admin JWT. Only /oauth-credentials (and, until Task 5, connect-nonce)
- * still require it. A role=admin JWT passes without a DB lookup.
+ * Global admin JWT. Only /oauth-credentials still requires it.
+ * A role=admin JWT passes without a DB lookup.
  */
 export function bearerForAdmin(overrides: Partial<JwtPayload> = {}): string {
   return bearerForUser({
@@ -53,12 +53,13 @@ export function asMember(
 
 /**
  * GET /api/auth/:platform/connect requires a single-use nonce issued by
- * POST /api/auth/connect-nonce (admin only).
+ * POST /api/auth/connect-nonce (workspace editor or above).
  */
-export async function connectNonce(app: Express): Promise<string> {
-  const res = await request(app)
-    .post("/api/auth/connect-nonce")
-    .set("Authorization", bearerForAdmin());
+export async function connectNonce(
+  app: Express,
+  opts: { role?: WorkspaceRole; workspaceId?: string; userId?: string } = {},
+): Promise<string> {
+  const res = await asMember(app, opts).post("/api/auth/connect-nonce");
   if (res.status !== 200 || typeof res.body?.nonce !== "string") {
     throw new Error(`connect-nonce failed: ${res.status} ${JSON.stringify(res.body)}`);
   }

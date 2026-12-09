@@ -3,9 +3,11 @@ import request from "supertest";
 import { asMember, connectNonce } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 import { decryptToken } from "../../../../src/utils/crypto.js";
+import { registerMembership } from "../../../utils/memberships.js";
 import { installFetchMock } from "../../../../src/test/fetchMock.js";
 
 interface CapturedToken {
+  workspaceId: string;
   platform: string;
   accountName: string;
   accessToken: string;
@@ -250,5 +252,50 @@ describe("Instagram OAuth callback — token persistence", () => {
     expect(decryptToken(row!.accessToken)).toBe("ig-long-lived");
     expect(row!.scope).toBe("user_profile,user_media");
     expect(row!.expiresAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("OAuth workspace binding (mocked)", () => {
+  const youtubeRoutes = () => [
+    {
+      match: (url: string) => url.includes("oauth2.googleapis.com/token"),
+      respond: () => ({ body: { access_token: "yt-access", expires_in: 3600, scope: "x" } }),
+    },
+    {
+      match: (url: string) => url.includes("youtube/v3/channels"),
+      respond: () => ({ body: { items: [] } }),
+    },
+  ];
+
+  it("stores the token under the workspace the nonce was issued for", async () => {
+    const nonce = await connectNonce(app, { workspaceId: "ws-A" });
+    const connect = await request(app).get(`/api/auth/youtube/connect?nonce=${nonce}`).redirects(0);
+    const state = new URL(connect.headers["location"] as string).searchParams.get("state")!;
+    const installed = installFetchMock({ routes: youtubeRoutes() });
+    await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+    expect(captured.last?.workspaceId).toBe("ws-A");
+  });
+
+  it("redirects with an error and writes nothing when the user was demoted to viewer before the callback", async () => {
+    const state = await obtainState("youtube");
+    registerMembership("user-1", "ws-test-1", "viewer");
+    const installed = installFetchMock({ routes: youtubeRoutes() });
+    const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+
+    expect([302, 303]).toContain(res.status);
+    const location = new URL(res.headers["location"] as string);
+    expect(location.searchParams.get("oauth_status")).toBe("error");
+    expect(location.searchParams.get("message")).toBe(
+      "Você não tem mais permissão para conectar contas neste workspace.",
+    );
+    expect(captured.last).toBeUndefined();
+  });
+
+  it("rejects POST /auth/connect-nonce for a viewer with 403", async () => {
+    const res = await asMember(app, { role: "viewer" }).post("/api/auth/connect-nonce");
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("forbidden");
   });
 });

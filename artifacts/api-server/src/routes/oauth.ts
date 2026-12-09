@@ -3,8 +3,9 @@ import { randomBytes } from "crypto";
 import { eq, sql } from "drizzle-orm";
 import { db, tokensTable, oauthCredentialsTable } from "@workspace/db";
 import { encryptToken, decryptToken } from "../utils/crypto.js";
-import { cached, cacheDelByPattern } from "../services/RedisClient.js";
-import { adminMiddleware } from "../middleware/auth.js";
+import { cached, cacheDelByPattern, wsKey } from "../services/RedisClient.js";
+import { workspaceContext, requireRole } from "../middleware/workspace.js";
+import { getMembershipRole, roleAtLeast } from "../services/membership.js";
 
 type TokenUpsertValues = {
   platform: string;
@@ -16,12 +17,12 @@ type TokenUpsertValues = {
   scope: string | null;
 };
 
-async function upsertToken(values: TokenUpsertValues): Promise<void> {
+async function upsertToken(workspaceId: string, values: TokenUpsertValues): Promise<void> {
   await db
     .insert(tokensTable)
-    .values(values)
+    .values({ ...values, workspaceId })
     .onConflictDoUpdate({
-      target: tokensTable.platform,
+      target: [tokensTable.workspaceId, tokensTable.platform],
       set: {
         accountName: values.accountName,
         accessToken: values.accessToken,
@@ -102,31 +103,34 @@ async function isConfigured(platform: string): Promise<boolean> {
 
 const router = Router();
 
-const stateStore = new Map<string, { platform: string; expiresAt: number; userId: string }>();
+const stateStore = new Map<string, { platform: string; userId: string; workspaceId: string; expiresAt: number }>();
 
-function generateState(platform: string, userId: string): string {
+function generateState(platform: string, userId: string, workspaceId: string): string {
   const state = randomBytes(24).toString("hex");
-  stateStore.set(state, { platform, expiresAt: Date.now() + 10 * 60 * 1000, userId });
+  stateStore.set(state, { platform, userId, workspaceId, expiresAt: Date.now() + 10 * 60 * 1000 });
   return state;
 }
 
-function verifyState(state: string, expectedPlatform: string): { valid: true; userId: string } | { valid: false } {
+function verifyState(
+  state: string,
+  expectedPlatform: string,
+): { valid: true; userId: string; workspaceId: string } | { valid: false } {
   const entry = stateStore.get(state);
   if (!entry) return { valid: false };
   stateStore.delete(state);
   if (entry.expiresAt < Date.now()) return { valid: false };
   if (entry.platform !== expectedPlatform) return { valid: false };
-  return { valid: true, userId: entry.userId };
+  return { valid: true, userId: entry.userId, workspaceId: entry.workspaceId };
 }
 
-const connectNonceStore = new Map<string, { userId: string; expiresAt: number }>();
+const connectNonceStore = new Map<string, { userId: string; workspaceId: string; expiresAt: number }>();
 
-function consumeConnectNonce(nonce: string): string | null {
+function consumeConnectNonce(nonce: string): { userId: string; workspaceId: string } | null {
   const entry = connectNonceStore.get(nonce);
   if (!entry) return null;
   connectNonceStore.delete(nonce);
   if (entry.expiresAt < Date.now()) return null;
-  return entry.userId;
+  return { userId: entry.userId, workspaceId: entry.workspaceId };
 }
 
 function getBaseUrl(): string {
@@ -169,10 +173,32 @@ function safeEncrypt(token: string): string {
   }
 }
 
-router.post("/auth/connect-nonce", adminMiddleware, (req, res) => {
+/**
+ * Callbacks arrive from the provider without a session, so the role is
+ * re-checked here: the user may have been demoted/removed since the connect.
+ * Returns false (after redirecting with an error) when the user can no longer connect.
+ */
+async function assertCanConnect(
+  res: Parameters<typeof redirectToFrontend>[0],
+  platform: string,
+  userId: string,
+  workspaceId: string,
+): Promise<boolean> {
+  const role = await getMembershipRole(userId, workspaceId);
+  if (role && roleAtLeast(role, "editor")) return true;
+  redirectToFrontend(res, "error", platform, "Você não tem mais permissão para conectar contas neste workspace.");
+  return false;
+}
+
+async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
+  await cacheDelByPattern(wsKey(workspaceId, ""));
+}
+
+router.post("/auth/connect-nonce", workspaceContext, requireRole("editor"), (req, res) => {
   const userId = req.user!.sub;
+  const workspaceId = req.workspace!.id;
   const nonce = randomBytes(24).toString("hex");
-  connectNonceStore.set(nonce, { userId, expiresAt: Date.now() + 5 * 60 * 1000 });
+  connectNonceStore.set(nonce, { userId, workspaceId, expiresAt: Date.now() + 5 * 60 * 1000 });
   res.json({ nonce });
 });
 
@@ -202,8 +228,8 @@ router.get("/auth/config", async (_req, res) => {
 
 router.get("/auth/youtube/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -214,7 +240,7 @@ router.get("/auth/youtube/connect", async (req, res) => {
     return;
   }
   const clientId = creds.clientId;
-  const state = generateState("youtube", userId);
+  const state = generateState("youtube", nonceCtx.userId, nonceCtx.workspaceId);
   const redirectUri = getCallbackUrl("youtube");
   const scopes = [
     "https://www.googleapis.com/auth/youtube.readonly",
@@ -246,6 +272,7 @@ router.get("/auth/youtube/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "youtube", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "youtube", stateResult.userId, stateResult.workspaceId))) return;
 
   const ytCreds = await getCreds("youtube");
   const clientId = ytCreds?.clientId;
@@ -306,7 +333,7 @@ router.get("/auth/youtube/callback", async (req, res) => {
     const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "youtube",
       accountName,
       accessToken: encryptedAccess,
@@ -321,11 +348,7 @@ router.get("/auth/youtube/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("youtube:"),
-    cacheDelByPattern("dashboard:"),
-    cacheDelByPattern("comparator:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "youtube");
 });
 
@@ -333,8 +356,8 @@ router.get("/auth/youtube/callback", async (req, res) => {
 
 router.get("/auth/instagram/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -345,7 +368,7 @@ router.get("/auth/instagram/connect", async (req, res) => {
     return;
   }
   const clientId = creds.clientId;
-  const state = generateState("instagram", userId);
+  const state = generateState("instagram", nonceCtx.userId, nonceCtx.workspaceId);
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: getCallbackUrl("instagram"),
@@ -368,6 +391,7 @@ router.get("/auth/instagram/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "instagram", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "instagram", stateResult.userId, stateResult.workspaceId))) return;
 
   const igCreds = await getCreds("instagram");
   const clientId = igCreds?.clientId;
@@ -433,7 +457,7 @@ router.get("/auth/instagram/callback", async (req, res) => {
     const encryptedAccess = safeEncrypt(accessToken);
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "instagram",
       accountName,
       accessToken: encryptedAccess,
@@ -448,11 +472,7 @@ router.get("/auth/instagram/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("instagram:"),
-    cacheDelByPattern("dashboard:"),
-    cacheDelByPattern("comparator:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "instagram");
 });
 
@@ -460,8 +480,8 @@ router.get("/auth/instagram/callback", async (req, res) => {
 
 router.get("/auth/facebook/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -472,7 +492,7 @@ router.get("/auth/facebook/connect", async (req, res) => {
     return;
   }
   const clientId = creds.clientId;
-  const state = generateState("facebook", userId);
+  const state = generateState("facebook", nonceCtx.userId, nonceCtx.workspaceId);
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: getCallbackUrl("facebook"),
@@ -495,6 +515,7 @@ router.get("/auth/facebook/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "facebook", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "facebook", stateResult.userId, stateResult.workspaceId))) return;
 
   const fbCreds = await getCreds("facebook");
   const clientId = fbCreds?.clientId;
@@ -563,7 +584,7 @@ router.get("/auth/facebook/callback", async (req, res) => {
     const encryptedAccess = safeEncrypt(longLivedToken);
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "facebook",
       accountName,
       accessToken: encryptedAccess,
@@ -578,11 +599,7 @@ router.get("/auth/facebook/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("facebook:"),
-    cacheDelByPattern("dashboard:"),
-    cacheDelByPattern("comparator:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "facebook");
 });
 
@@ -590,8 +607,8 @@ router.get("/auth/facebook/callback", async (req, res) => {
 
 router.get("/auth/tiktok/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -602,7 +619,7 @@ router.get("/auth/tiktok/connect", async (req, res) => {
     return;
   }
   const clientKey = creds.clientId;
-  const state = generateState("tiktok", userId);
+  const state = generateState("tiktok", nonceCtx.userId, nonceCtx.workspaceId);
   const csrfState = state;
   const redirectUri = getCallbackUrl("tiktok");
   const scopes = ["user.info.basic", "video.list"];
@@ -629,6 +646,7 @@ router.get("/auth/tiktok/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "tiktok", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "tiktok", stateResult.userId, stateResult.workspaceId))) return;
 
   const ttCreds = await getCreds("tiktok");
   const clientKey = ttCreds?.clientId;
@@ -689,7 +707,7 @@ router.get("/auth/tiktok/callback", async (req, res) => {
     const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "tiktok",
       accountName,
       accessToken: encryptedAccess,
@@ -704,11 +722,7 @@ router.get("/auth/tiktok/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("tiktok:"),
-    cacheDelByPattern("dashboard:"),
-    cacheDelByPattern("comparator:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "tiktok");
 });
 
@@ -716,8 +730,8 @@ router.get("/auth/tiktok/callback", async (req, res) => {
 
 router.get("/auth/twitter/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -728,7 +742,7 @@ router.get("/auth/twitter/connect", async (req, res) => {
     return;
   }
   const clientId = creds.clientId;
-  const state = generateState("twitter", userId);
+  const state = generateState("twitter", nonceCtx.userId, nonceCtx.workspaceId);
   const redirectUri = getCallbackUrl("twitter");
   const scopes = ["tweet.read", "users.read", "offline.access"];
   const codeChallenge = state;
@@ -757,6 +771,7 @@ router.get("/auth/twitter/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "twitter", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "twitter", stateResult.userId, stateResult.workspaceId))) return;
 
   const twCreds = await getCreds("twitter");
   const clientId = twCreds?.clientId;
@@ -821,7 +836,7 @@ router.get("/auth/twitter/callback", async (req, res) => {
     const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "twitter",
       accountName,
       accessToken: encryptedAccess,
@@ -836,11 +851,7 @@ router.get("/auth/twitter/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("twitter:"),
-    cacheDelByPattern("dashboard:"),
-    cacheDelByPattern("comparator:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "twitter");
 });
 
@@ -848,8 +859,8 @@ router.get("/auth/twitter/callback", async (req, res) => {
 
 router.get("/auth/ga4/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -859,7 +870,7 @@ router.get("/auth/ga4/connect", async (req, res) => {
     res.status(503).json({ error: "GA4 OAuth not configured. Add credentials in /connections." });
     return;
   }
-  const state = generateState("ga4", userId);
+  const state = generateState("ga4", nonceCtx.userId, nonceCtx.workspaceId);
   const redirectUri = getCallbackUrl("ga4");
   const scopes = [
     "https://www.googleapis.com/auth/analytics.readonly",
@@ -890,6 +901,7 @@ router.get("/auth/ga4/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "ga4", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "ga4", stateResult.userId, stateResult.workspaceId))) return;
 
   const creds = await getCreds("ga4");
   if (!creds) {
@@ -949,7 +961,7 @@ router.get("/auth/ga4/callback", async (req, res) => {
     const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "ga4",
       accountName,
       accessToken: encryptedAccess,
@@ -964,10 +976,7 @@ router.get("/auth/ga4/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("ga4:"),
-    cacheDelByPattern("dashboard:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "ga4");
 });
 
@@ -975,8 +984,8 @@ router.get("/auth/ga4/callback", async (req, res) => {
 
 router.get("/auth/threads/connect", async (req, res) => {
   const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const userId = nonce ? consumeConnectNonce(nonce) : null;
-  if (!userId) {
+  const nonceCtx = nonce ? consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) {
     res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
     return;
   }
@@ -986,7 +995,7 @@ router.get("/auth/threads/connect", async (req, res) => {
     res.status(503).json({ error: "Threads OAuth not configured. Add credentials in /connections." });
     return;
   }
-  const state = generateState("threads", userId);
+  const state = generateState("threads", nonceCtx.userId, nonceCtx.workspaceId);
   const params = new URLSearchParams({
     client_id: creds.clientId,
     redirect_uri: getCallbackUrl("threads"),
@@ -1009,6 +1018,7 @@ router.get("/auth/threads/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "threads", "Invalid or expired state. Please try again.");
     return;
   }
+  if (!(await assertCanConnect(res as never, "threads", stateResult.userId, stateResult.workspaceId))) return;
 
   const creds = await getCreds("threads");
   if (!creds) {
@@ -1073,7 +1083,7 @@ router.get("/auth/threads/callback", async (req, res) => {
     const encryptedAccess = safeEncrypt(accessToken);
     const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
 
-    await upsertToken({
+    await upsertToken(stateResult.workspaceId, {
       platform: "threads",
       accountName,
       accessToken: encryptedAccess,
@@ -1088,10 +1098,7 @@ router.get("/auth/threads/callback", async (req, res) => {
     return;
   }
 
-  await Promise.all([
-    cacheDelByPattern("threads:"),
-    cacheDelByPattern("dashboard:"),
-  ]);
+  await invalidateWorkspaceCache(stateResult.workspaceId);
   redirectToFrontend(res as never, "success", "threads");
 });
 

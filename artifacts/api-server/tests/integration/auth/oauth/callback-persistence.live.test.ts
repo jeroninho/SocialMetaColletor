@@ -8,14 +8,18 @@
  *     instead of inserting a duplicate
  *   - column defaults (`connected`, `connected_at`, `created_at`) are applied
  *   - re-running the callback does not produce duplicate rows for the same
- *     platform (enforced by the unique constraint on `tokens.platform`)
+ *     (workspace, platform) pair (unique constraint on `tokens.workspace_id, platform`)
+ *   - tokens are bound to the workspace the connect nonce was issued for
+ *
+ * Memberships here are REAL rows (no fake registered): the callback re-checks
+ * the role through the real membership implementation.
  *   - the encrypted token round-trips through a TEXT column unchanged
  *
  * Skips automatically when no live DATABASE_URL is configured.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asMember, connectNonce } from "../../../utils/auth-headers.js";
+import { asMember, bearerForUser } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
 import { decryptToken } from "../../../../src/utils/crypto.js";
@@ -40,6 +44,24 @@ vi.mock("@workspace/db", async () => {
 
 const liveAvailable = await isLiveDbAvailable();
 
+/** Seeds users and editor memberships: user-1 owns/edits ws-test-1, ws-A and ws-B. */
+async function seedWorkspaces(handle: LiveDbHandle): Promise<void> {
+  await handle.pool.query("TRUNCATE TABLE tokens, workspace_members, workspaces, users RESTART IDENTITY CASCADE");
+  for (const id of ["user-1", "user-2"]) {
+    await handle.pool.query(
+      "INSERT INTO users (id, email, nome, senha_hash) VALUES ($1, $2, $3, 'x')",
+      [id, `${id}@example.com`, id],
+    );
+  }
+  for (const id of ["ws-test-1", "ws-A", "ws-B"]) {
+    await handle.pool.query("INSERT INTO workspaces (id, name, created_by) VALUES ($1, $1, 'user-1')", [id]);
+    await handle.pool.query(
+      "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, 'user-1', 'editor')",
+      [id],
+    );
+  }
+}
+
 describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persistence", () => {
   let app: Express;
   let handle: LiveDbHandle;
@@ -57,7 +79,7 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
   });
 
   beforeEach(async () => {
-    await handle.pool.query("TRUNCATE TABLE tokens RESTART IDENTITY");
+    await seedWorkspaces(handle);
   });
 
   afterAll(async () => {
@@ -68,8 +90,18 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
     vi.restoreAllMocks();
   });
 
-  async function obtainState(platform: string): Promise<string> {
-    const res = await request(app).get(`/api/auth/${platform}/connect?nonce=${await connectNonce(app)}`).redirects(0);
+  /** Real JWT + real membership (seeded); no fake membership registered. */
+  async function liveNonce(workspaceId: string, userId = "user-1"): Promise<string> {
+    const res = await request(app)
+      .post("/api/auth/connect-nonce")
+      .set("Authorization", bearerForUser({ sub: userId }))
+      .set("X-Workspace-Id", workspaceId);
+    expect(res.status).toBe(200);
+    return res.body.nonce as string;
+  }
+
+  async function obtainState(platform: string, workspaceId = "ws-test-1"): Promise<string> {
+    const res = await request(app).get(`/api/auth/${platform}/connect?nonce=${await liveNonce(workspaceId)}`).redirects(0);
     expect([302, 303]).toContain(res.status);
     const url = new URL(res.headers["location"] as string);
     const state = url.searchParams.get("state");
@@ -165,6 +197,51 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
     expect(decryptToken(rows[0]!.accessToken)).toBe("second-access");
   });
 
+  it("binds the token to the workspace the nonce was issued for", async () => {
+    const installed = installFetchMock({ routes: youtubeFetchRoutes({ accessToken: "a", channelTitle: "A Channel" }) });
+    const state = await obtainState("youtube", "ws-A");
+    await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+
+    const rows = await handle.pool.query("SELECT workspace_id, platform FROM tokens");
+    expect(rows.rows).toEqual([{ workspace_id: "ws-A", platform: "youtube" }]);
+  });
+
+  it("connecting YouTube in two workspaces yields one row per workspace; reconnecting keeps one row", async () => {
+    const connectIn = async (ws: string, title: string) => {
+      const installed = installFetchMock({ routes: youtubeFetchRoutes({ accessToken: `t-${title}`, channelTitle: title }) });
+      const state = await obtainState("youtube", ws);
+      await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+      installed.restore();
+    };
+    await connectIn("ws-A", "A1");
+    await connectIn("ws-B", "B1");
+    let rows = await handle.pool.query("SELECT workspace_id, account_name FROM tokens ORDER BY workspace_id");
+    expect(rows.rows).toEqual([
+      { workspace_id: "ws-A", account_name: "A1" },
+      { workspace_id: "ws-B", account_name: "B1" },
+    ]);
+
+    await connectIn("ws-A", "A2");
+    rows = await handle.pool.query("SELECT workspace_id, account_name FROM tokens ORDER BY workspace_id");
+    expect(rows.rows).toEqual([
+      { workspace_id: "ws-A", account_name: "A2" },
+      { workspace_id: "ws-B", account_name: "B1" },
+    ]);
+  });
+
+  it("writes nothing when the user is demoted to viewer between connect and callback", async () => {
+    const state = await obtainState("youtube", "ws-A");
+    await handle.pool.query("UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = 'ws-A' AND user_id = 'user-1'");
+    const installed = installFetchMock({ routes: youtubeFetchRoutes({ accessToken: "a" }) });
+    const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+
+    expect(new URL(res.headers["location"] as string).searchParams.get("oauth_status")).toBe("error");
+    const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
+    expect(countRes.rows[0]!.count).toBe("0");
+  });
+
   it("does not write a row when the token-exchange returns non-2xx", async () => {
     const installed = installFetchMock({
       routes: [
@@ -201,7 +278,7 @@ describe.skipIf(!liveAvailable)("OAuth disconnect — live Postgres", () => {
   });
 
   beforeEach(async () => {
-    await handle.pool.query("TRUNCATE TABLE tokens RESTART IDENTITY");
+    await seedWorkspaces(handle);
   });
 
   afterAll(async () => {
@@ -212,9 +289,9 @@ describe.skipIf(!liveAvailable)("OAuth disconnect — live Postgres", () => {
   it("removes only the requested platform's rows and leaves siblings intact", async () => {
     const { tokensTable } = await import("@workspace/db");
     await handle.db.insert(tokensTable).values([
-      { platform: "youtube", accountName: "YT", accessToken: "ct-yt" },
-      { platform: "facebook", accountName: "FB", accessToken: "ct-fb" },
-      { platform: "instagram", accountName: "IG", accessToken: "ct-ig" },
+      { workspaceId: "ws-test-1", platform: "youtube", accountName: "YT", accessToken: "ct-yt" },
+      { workspaceId: "ws-test-1", platform: "facebook", accountName: "FB", accessToken: "ct-fb" },
+      { workspaceId: "ws-test-1", platform: "instagram", accountName: "IG", accessToken: "ct-ig" },
     ]);
 
     const res = await asMember(app).post("/api/auth/youtube/disconnect").send({});
