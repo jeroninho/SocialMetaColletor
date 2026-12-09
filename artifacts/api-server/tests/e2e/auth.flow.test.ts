@@ -10,15 +10,20 @@ const store: { users: FakeUser[] } = { users: [] };
 
 vi.mock("@workspace/db", async () => {
   const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
+  const handle = {
+    select: () => chainOf(store.users),
+    insert: (table: unknown) =>
+      insertChain<FakeUser>((rows) => {
+        // register also inserts the personal workspace + membership; keep only users
+        if (table === actual.usersTable) for (const r of rows) store.users.push(r);
+        return rows;
+      }),
+  };
   return {
     ...actual,
     db: {
-      select: () => chainOf(store.users),
-      insert: () =>
-        insertChain<FakeUser>((rows) => {
-          for (const r of rows) store.users.push(r);
-          return rows;
-        }),
+      ...handle,
+      transaction: async (cb: (tx: typeof handle) => Promise<unknown>) => cb(handle),
     },
   };
 });

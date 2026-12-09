@@ -6,6 +6,7 @@ import type { OAuth2Client } from "google-auth-library";
 import { db, usersTable } from "@workspace/db";
 import { signToken } from "../utils/jwt.js";
 import { z } from "zod";
+import { createWorkspace } from "../services/workspaces.js";
 
 const router = Router();
 
@@ -65,7 +66,10 @@ router.post("/auth/register", async (req, res) => {
     const id = uuidv4();
     const role = resolveInitialRole(email.toLowerCase());
 
-    await db.insert(usersTable).values({ id, email: email.toLowerCase(), nome, senhaHash, role });
+    await db.transaction(async (tx) => {
+      await tx.insert(usersTable).values({ id, email: email.toLowerCase(), nome, senhaHash, role });
+      await createWorkspace(tx, { name: `Pessoal de ${nome}`, ownerId: id });
+    });
 
     const token = signToken({ sub: id, email: email.toLowerCase(), nome, role });
 
@@ -171,9 +175,12 @@ router.post("/auth/google", async (req, res) => {
       const randomPass = uuidv4() + uuidv4();
       const senhaHash = await bcrypt.hash(randomPass, SALT_ROUNDS);
       const initialRole = resolveInitialRole(email);
-      await db.insert(usersTable).values({ id, email, nome, senhaHash, role: initialRole });
-      const [created] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
-      user = created;
+      user = await db.transaction(async (tx) => {
+        await tx.insert(usersTable).values({ id, email, nome, senhaHash, role: initialRole });
+        await createWorkspace(tx, { name: `Pessoal de ${nome}`, ownerId: id });
+        const [created] = await tx.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
+        return created;
+      });
     }
 
     if (!user) {

@@ -14,6 +14,8 @@ import alertsRouter from "./alerts";
 import schedulerRouter from "./scheduler";
 import fetchMetadataRouter from "./fetch-metadata";
 import webhooksRouter from "./webhooks";
+import workspacesRouter from "./workspaces";
+import invitesRouter from "./invites";
 import oauthCredentialsRouter from "./oauth-credentials";
 import { optionalAuth, authMiddleware } from "../middleware/auth.js";
 import { workspaceContext } from "../middleware/workspace.js";
@@ -34,7 +36,9 @@ router.use(usersRouter);
 // oauth-credentials is admin-only (per-route adminMiddleware), outside workspace scope
 router.use(oauthCredentialsRouter);
 
-// Task 3: mount workspace and invite routers here (before workspaceContext)
+// Workspace/invite routes: :id in the URL is the source of truth, so they sit before workspaceContext
+router.use(workspacesRouter);
+router.use(invitesRouter);
 
 router.use(workspaceContext);
 

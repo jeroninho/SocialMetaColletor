@@ -171,7 +171,9 @@ export async function createLiveDb(opts: CreateLiveDbOptions = {}): Promise<Live
   // cleanup, so the cost is negligible.
   const statements = await getCanonicalSchemaSql();
   for (const stmt of statements) {
-    await pool.query(stmt);
+    // drizzle-kit schema-qualifies FK targets as "public"."table"; strip it so
+    // references resolve inside the isolated schema (search_path), not the real one.
+    await pool.query(stmt.replaceAll('"public".', ""));
   }
 
   const db = drizzle(pool, { schema });
