@@ -186,7 +186,7 @@ Todos os dados (conexões OAuth, cache, sincronização e métricas) pertencem a
 | Papel | Permissões |
 |-------|------------|
 | `owner` | Tudo: renomear/excluir o workspace, gerenciar membros e convites, conectar e desconectar plataformas |
-| `editor` | Conectar/desconectar plataformas e sincronizar dados |
+| `editor` | Conectar/desconectar plataformas, sincronizar dados (`POST /api/metadata/sync`), criar e gerenciar alertas e agendamentos de sincronização, buscar metadados de links (`POST /api/fetch-metadata`) |
 | `viewer` | Somente leitura (dashboard, relatórios) |
 
 **Convites:** o `owner` gera um link de convite em *Membros* (`POST /api/workspaces/:id/invites`) com o papel desejado. O link usa `APP_BASE_URL` como origem (ex: `https://app.example.com/convite/<token>`); quem abrir o link, logado, entra no workspace com o papel definido (`POST /api/invites/:token/accept`). Convites pendentes podem ser revogados pelo `owner`.
@@ -210,6 +210,10 @@ pnpm --filter @workspace/db run generate
 ```
 
 `push` continua disponível apenas para desenvolvimento local.
+
+O `mark-baseline` é transacional e só marca a migration `0000`. Ele **se recusa** (sai com erro) quando a tabela `workspaces` já existe mas nenhuma migration está registrada em `drizzle.__drizzle_migrations`: esse banco já está além do baseline (por exemplo, criado com `push` depois dos workspaces) e marcar só a `0000` faria o `migrate` rodar a `0001` de novo. Nesse caso, registre manualmente as migrations já aplicadas.
+
+Métricas de `metadata` (views, likes, comments, shares, impressions, reach, engagement_rate) aceitam `NULL` desde a migration `0002`: `NULL` significa que a plataforma não informou o valor, e o app mostra "—" (nunca 0 inventado).
 
 ---
 
