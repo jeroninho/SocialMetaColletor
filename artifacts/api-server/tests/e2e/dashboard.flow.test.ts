@@ -34,7 +34,7 @@ beforeEach(() => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("E2E: dashboard summary + recent metadata + trends", () => {
-  it("an unauthenticated visitor still gets all 3 dashboard endpoints OK", async () => {
+  it("a workspace member gets all 3 dashboard endpoints OK", async () => {
     const installed = installFetchMock({ routes: [] });
 
     const summary = await asMember(app).get("/api/dashboard/summary");

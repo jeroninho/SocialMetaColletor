@@ -21,7 +21,7 @@ function mockReq(headers: Record<string, string> = {}): Request {
   return { headers } as unknown as Request;
 }
 
-beforeEach(() => vi.mocked(getMembershipRole).mockReset());
+beforeEach(() => { vi.mocked(getMembershipRole).mockReset(); });
 
 describe("workspaceContext", () => {
   it("401 sem Bearer", async () => {
@@ -30,6 +30,41 @@ describe("workspaceContext", () => {
     await workspaceContext(mockReq(), res, next);
     expect(res.status).toHaveBeenCalledWith(401);
     expect(res.json.mock.calls[0][0].error).toBe("unauthorized");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("401 com Bearer inválido", async () => {
+    const res = mockRes();
+    const next = vi.fn();
+    await workspaceContext(mockReq({ authorization: "Bearer not-a-token" }), res, next);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json.mock.calls[0][0].error).toBe("unauthorized");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("400 workspace_required com cabeçalho só de espaços", async () => {
+    const res = mockRes();
+    const next = vi.fn();
+    await workspaceContext(
+      mockReq({ authorization: bearerForUser({ sub: "u1" }), "x-workspace-id": "   " }),
+      res,
+      next,
+    );
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].error).toBe("workspace_required");
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("500 quando getMembershipRole lança", async () => {
+    vi.mocked(getMembershipRole).mockImplementation(() => Promise.reject(new Error("db down")));
+    const res = mockRes();
+    const next = vi.fn();
+    await workspaceContext(
+      mockReq({ authorization: bearerForUser({ sub: "u1" }), "x-workspace-id": "ws-1" }),
+      res,
+      next,
+    );
+    expect(res.status).toHaveBeenCalledWith(500);
     expect(next).not.toHaveBeenCalled();
   });
 
