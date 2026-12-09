@@ -42,10 +42,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const userId = user?.id ?? null;
   useEffect(() => {
     if (userId) {
+      setActiveId(localStorage.getItem(WORKSPACE_STORAGE_KEY));
       void refresh();
     } else {
       setWorkspaces([]);
-      setActiveId(null);
     }
   }, [userId, refresh]);
 
