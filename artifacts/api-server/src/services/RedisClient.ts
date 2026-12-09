@@ -5,6 +5,11 @@ let available = false;
 
 const NAMESPACE = "smc:";
 
+/** Cache key scoped to a workspace: every data cache key starts with `ws:{id}:`. */
+export function wsKey(workspaceId: string, key: string): string {
+  return `ws:${workspaceId}:${key}`;
+}
+
 type MemEntry = { value: string; expiresAt: number };
 const MEM_MAX = 500;
 const memStore = new Map<string, MemEntry>();

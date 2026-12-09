@@ -39,43 +39,17 @@ beforeEach(() => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("POST /api/metadata/sync — synchronous fallback", () => {
-  it("falls back to inline mock sync when REDIS_URL is absent", async () => {
+  // The in-process sync runner arrives in Task 6.
+  it.todo("runs the in-process sync runner when REDIS_URL is absent - Task 6");
+  it.todo("returns 500 + sync_failed when the runner fails - Task 6");
+
+  it("never writes fake rows: answers 501 and inserts nothing when REDIS_URL is absent", async () => {
     const res = await asMember(app)
       .post("/api/metadata/sync")
       .send({ platforms: ["youtube", "facebook"] });
 
-    expect(res.status).toBe(200);
-    expect(res.body.queued).toBe(false);
-    expect(res.body.success).toBe(true);
-    expect(res.body.platformsSynced).toEqual(["youtube", "facebook"]);
-    expect(state.inserted.length).toBeGreaterThan(0);
-  });
-
-  it("returns 500 + sync_failed when the inline DB insert throws", async () => {
-    // Re-mock once with a throwing insert via a derived app.
-    vi.resetModules();
-    vi.doMock("@workspace/db", async () => {
-      const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
-      return {
-        ...actual,
-        db: {
-          select: () => chainOf([]),
-          insert: () => ({
-            values: async () => {
-              throw new Error("simulated db failure");
-            },
-          }),
-        },
-      };
-    });
-    const { buildTestApp } = await import("../../utils/test-app.js");
-    const localApp = await buildTestApp();
-
-    const res = await asMember(localApp)
-      .post("/api/metadata/sync")
-      .send({ platforms: ["youtube"] });
-
-    expect(res.status).toBe(500);
-    expect(res.body.error).toBe("sync_failed");
+    expect(res.status).toBe(501);
+    expect(res.body).toEqual({ error: "not_implemented" });
+    expect(state.inserted).toHaveLength(0);
   });
 });

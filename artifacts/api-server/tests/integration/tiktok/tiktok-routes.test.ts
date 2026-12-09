@@ -32,58 +32,74 @@ beforeEach(() => {
 
 afterAll(() => vi.restoreAllMocks());
 
+function ttRoutes() {
+  return [
+    {
+      match: (url: string) => url.includes("/user/info/"),
+      respond: () => ({
+        body: { data: { user: { open_id: "tt-user-1", username: "tiktok_user", display_name: "TT User", follower_count: 1234, following_count: 10, likes_count: 9999, video_count: 3 } } },
+      }),
+    },
+    {
+      match: (url: string) => url.includes("/video/list/"),
+      respond: () => ({
+        body: { data: { videos: [1, 2, 3].map((n) => ({ id: `v${n}`, title: `t${n}`, view_count: n * 10, like_count: n, comment_count: 0, share_count: 0, create_time: 1700000000 })) } },
+      }),
+    },
+  ];
+}
+
 describe("GET /api/tiktok/profile", () => {
-  it("returns the default profile when no token is connected", async () => {
+  it("returns 404 not_connected and no invented profile when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/tiktok/profile");
-    expect(res.status).toBe(200);
-    expect(res.body.uniqueId).toBe("techdevstudio");
-    expect(res.body).toHaveProperty("followerCount");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "tiktok" });
   });
 
-  it("uses the stored account name when a token row exists", async () => {
+  it("returns the real provider profile", async () => {
     tokenStore.rows = [makeToken({ platform: "tiktok", accountName: "ttuser" })];
+    const installed = installFetchMock({ routes: ttRoutes() });
     const res = await asMember(app).get("/api/tiktok/profile");
+    installed.restore();
     expect(res.status).toBe(200);
-    expect(res.body.uniqueId).toBe("ttuser");
+    expect(res.body.uniqueId).toBe("tiktok_user");
+    expect(res.body.followerCount).toBe(1234);
   });
 });
 
 describe("GET /api/tiktok/videos", () => {
-  it("returns the default video listing", async () => {
+  it("returns 404 not_connected when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/tiktok/videos");
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.items)).toBe(true);
-    expect(res.body.items.length).toBeGreaterThan(0);
-    expect(res.body.limit).toBe(20);
-    expect(res.body.offset).toBe(0);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "tiktok" });
   });
 
-  it("respects limit and offset query params", async () => {
+  it("returns the provider's videos with limit/offset", async () => {
+    tokenStore.rows = [makeToken({ platform: "tiktok" })];
+    const installed = installFetchMock({ routes: ttRoutes() });
     const res = await asMember(app).get("/api/tiktok/videos?limit=2&offset=1");
+    installed.restore();
     expect(res.status).toBe(200);
-    expect(res.body.items.length).toBe(2);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["v2", "v3"]);
     expect(res.body.limit).toBe(2);
     expect(res.body.offset).toBe(1);
   });
 });
 
 describe("GET /api/tiktok/analytics", () => {
-  it("returns analyticsReason=not_connected when no token row exists", async () => {
+  it("returns 404 not_connected when no token row exists", async () => {
     const res = await asMember(app).get("/api/tiktok/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.platform).toBe("tiktok");
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "tiktok" });
   });
 
-  it("returns analyticsReason=not_connected when the token is disconnected", async () => {
+  it("returns 404 not_connected when the token is disconnected", async () => {
     tokenStore.rows = [
       makeToken({ platform: "tiktok", connected: false, scope: "video.list" }),
     ];
     const res = await asMember(app).get("/api/tiktok/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("not_connected");
   });
 
   it("returns normalized analytics from the provider on the happy path", async () => {

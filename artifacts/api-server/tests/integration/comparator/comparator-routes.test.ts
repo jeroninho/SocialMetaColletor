@@ -5,12 +5,20 @@ import { chainOf } from "../../utils/db-chain.js";
 import { asMember, bearerForUser } from "../../utils/auth-headers.js";
 import { registerMembership } from "../../utils/memberships.js";
 
+import { makeToken } from "../../fixtures/tokens.js";
+
+// Tokens and metadata rows are told apart by the table the query selects from.
+const store: { tokens: Record<string, unknown>[]; metadata: Record<string, unknown>[] } = { tokens: [], metadata: [] };
+
 vi.mock("@workspace/db", async () => {
   const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
   return {
     ...actual,
     db: {
-      select: () => chainOf([]),
+      select: () => ({
+        from: (table: unknown) =>
+          chainOf(table === actual.tokensTable ? store.tokens : store.metadata),
+      }),
       insert: () => ({ values: async () => undefined }),
     },
   };
@@ -19,7 +27,11 @@ vi.mock("@workspace/db", async () => {
 let app: Express;
 const auth = bearerForUser({ sub: "user-1" });
 
-beforeEach(() => registerMembership("user-1", "ws-test-1", "editor"));
+beforeEach(() => {
+  registerMembership("user-1", "ws-test-1", "editor");
+  store.tokens = [];
+  store.metadata = [];
+});
 
 beforeAll(async () => {
   const { buildTestApp } = await import("../../utils/test-app.js");
@@ -131,88 +143,48 @@ describe("GET /api/comparator (validation)", () => {
   });
 });
 
-describe("GET /api/comparator (happy paths)", () => {
-  it("returns a comparison entry for a single platform with default dates", async () => {
-    const res = await request(app)
-      .get("/api/comparator?platforms=youtube")
-      .set("Authorization", auth)
-      .set("X-Workspace-Id", "ws-test-1");
+describe("GET /api/comparator (workspace data only)", () => {
+  const day = (iso: string) => new Date(`${iso}T12:00:00Z`);
+
+  it("compares nothing and invents nothing when no requested platform is connected", async () => {
+    const res = await asMember(app).get("/api/comparator?platforms=youtube,tiktok&startDate=2025-01-01&endDate=2025-01-31");
 
     expect(res.status).toBe(200);
-    expect(res.body.availablePlatforms).toEqual([
-      "youtube",
-      "instagram",
-      "facebook",
-      "tiktok",
-      "twitter",
-    ]);
-    expect(res.body.comparison).toHaveLength(1);
+    expect(res.body.comparison).toEqual([]);
+    expect(res.body.notConnected).toEqual(["youtube", "tiktok"]);
+    expect(res.body.availablePlatforms).toEqual([]);
+  });
 
+  it("aggregates the workspace's collected metadata for connected platforms only", async () => {
+    store.tokens = [makeToken({ platform: "youtube" })];
+    store.metadata = [
+      { platform: "youtube", views: 100, likes: 10, comments: 2, shares: 1, engagementRate: 4, collectedAt: day("2025-01-05") },
+      { platform: "youtube", views: 50, likes: 5, comments: 1, shares: 0, engagementRate: 2, collectedAt: day("2025-01-05") },
+      { platform: "youtube", views: 70, likes: 7, comments: 0, shares: 0, engagementRate: 6, collectedAt: day("2025-01-09") },
+    ];
+
+    const res = await asMember(app).get("/api/comparator?platforms=youtube,instagram&startDate=2025-01-01&endDate=2025-01-31");
+
+    expect(res.status).toBe(200);
+    expect(res.body.availablePlatforms).toEqual(["youtube"]);
+    expect(res.body.notConnected).toEqual(["instagram"]);
+    expect(res.body.comparison).toHaveLength(1);
     const entry = res.body.comparison[0];
     expect(entry.platform).toBe("youtube");
-    expect(entry.period).toEqual({
-      startDate: "2025-01-01",
-      endDate: "2025-01-31",
-      days: 30,
-    });
-    expect(entry.summary.followers).toBe(184200);
-    expect(entry.summary.growthRate).toBe(3.2);
-    expect(entry.dataPoints.length).toBe(12);
-
-    const recomputedTotal = entry.dataPoints.reduce(
-      (s: number, p: { views: number }) => s + p.views,
-      0,
-    );
-    expect(entry.summary.totalViews).toBe(recomputedTotal);
+    expect(entry.period).toEqual({ startDate: "2025-01-01", endDate: "2025-01-31", days: 30 });
+    expect(entry.dataPoints.map((p: { date: string }) => p.date)).toEqual(["2025-01-05", "2025-01-09"]);
+    expect(entry.summary.totalViews).toBe(220);
+    expect(entry.summary.totalLikes).toBe(22);
+    expect(entry.summary.followers).toBeNull();
+    expect(entry.summary.growthRate).toBeNull();
   });
 
-  it("normalizes whitespace and casing in the platforms list and aggregates multiple entries", async () => {
-    const res = await request(app)
-      .get(
-        "/api/comparator?platforms=YouTube%20,%20instagram,facebook&startDate=2025-01-01&endDate=2025-01-08",
-      )
-      .set("Authorization", auth)
-      .set("X-Workspace-Id", "ws-test-1");
-
+  it("defaults to the last 30 days instead of a hardcoded 2025 period", async () => {
+    const res = await asMember(app).get("/api/comparator?platforms=youtube");
     expect(res.status).toBe(200);
-    expect(res.body.comparison).toHaveLength(3);
-    expect(res.body.comparison.map((e: { platform: string }) => e.platform)).toEqual([
-      "youtube",
-      "instagram",
-      "facebook",
-    ]);
-
-    for (const entry of res.body.comparison) {
-      expect(entry.period.startDate).toBe("2025-01-01");
-      expect(entry.period.endDate).toBe("2025-01-08");
-      expect(entry.period.days).toBe(7);
-      expect(entry.dataPoints.length).toBe(7);
-      expect(entry.summary.avgEngagementRate).toBeGreaterThan(0);
-    }
-  });
-
-  it("caps the number of data points at 12 for long date ranges", async () => {
-    const res = await request(app)
-      .get("/api/comparator?platforms=tiktok&startDate=2025-01-01&endDate=2025-12-31")
-      .set("Authorization", auth)
-      .set("X-Workspace-Id", "ws-test-1");
-
-    expect(res.status).toBe(200);
-    const entry = res.body.comparison[0];
-    expect(entry.dataPoints.length).toBe(12);
-    expect(entry.period.days).toBe(364);
-    expect(entry.summary.followers).toBe(324000);
-  });
-
-  it("returns each requested valid platform individually", async () => {
-    const res = await request(app)
-      .get("/api/comparator?platforms=tiktok,twitter")
-      .set("Authorization", auth)
-      .set("X-Workspace-Id", "ws-test-1");
-
-    expect(res.status).toBe(200);
-    expect(res.body.comparison).toHaveLength(2);
-    const platforms = res.body.comparison.map((e: { platform: string }) => e.platform);
-    expect(platforms).toEqual(["tiktok", "twitter"]);
+    expect(res.body.comparison).toEqual([]);
+    // The cache key includes the effective dates; a second call on the same day hits it.
+    const again = await asMember(app).get("/api/comparator?platforms=youtube");
+    expect(again.headers["x-cache"]).toBe("HIT");
   });
 });

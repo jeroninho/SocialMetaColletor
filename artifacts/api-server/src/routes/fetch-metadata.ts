@@ -7,7 +7,7 @@ import {
   FetchMetadataFromUrlBody,
   ListFetchHistoryQueryParams,
 } from "@workspace/api-zod";
-import { authMiddleware } from "../middleware/auth.js";
+import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
 
@@ -241,7 +241,7 @@ async function fetchTwitterMetadata(url: string): Promise<NormalizedMetadata> {
   }
 }
 
-router.post("/fetch-metadata", authMiddleware, async (req, res) => {
+router.post("/fetch-metadata", requireRole("editor"), async (req, res) => {
   const parsed = FetchMetadataFromUrlBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "invalid_request", message: "A valid URL is required." });
@@ -279,12 +279,11 @@ router.post("/fetch-metadata", authMiddleware, async (req, res) => {
         break;
     }
 
-    const userId = req.user!.sub;
-
     const [saved] = await db
       .insert(fetchHistoryTable)
       .values({
-        userId,
+        workspaceId: req.workspace!.id,
+        createdBy: req.user!.sub,
         platform: metadata.platform,
         url: metadata.url,
         title: metadata.title,
@@ -316,17 +315,15 @@ router.post("/fetch-metadata", authMiddleware, async (req, res) => {
   }
 });
 
-router.get("/fetch-metadata/history", authMiddleware, async (req, res) => {
+router.get("/fetch-metadata/history", async (req, res) => {
   const parsed = ListFetchHistoryQueryParams.safeParse(req.query);
   const limit = parsed.success ? (parsed.data.limit ?? 20) : 20;
   const offset = parsed.success ? (parsed.data.offset ?? 0) : 0;
 
-  const userId = req.user!.sub;
-
   const items = await db
     .select()
     .from(fetchHistoryTable)
-    .where(eq(fetchHistoryTable.userId, userId))
+    .where(eq(fetchHistoryTable.workspaceId, req.workspace!.id))
     .orderBy(desc(fetchHistoryTable.fetchedAt))
     .limit(limit)
     .offset(offset);

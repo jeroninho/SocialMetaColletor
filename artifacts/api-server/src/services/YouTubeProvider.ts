@@ -81,10 +81,9 @@ export class YouTubeProvider {
 
   async getChannelStats(encryptedToken: string): Promise<ChannelStats> {
     if (!encryptedToken) {
-      return this.mockChannelStats();
+      throw new Error("No YouTube access token supplied.");
     }
-    // Authenticated path — propagate real failures so callers can return
-    // explicit errors rather than silently serving mock data.
+    // Propagate real failures so callers can return explicit errors.
     const token = this.decrypt(encryptedToken);
     const response = await httpGet<{ items?: Array<{ id: string; snippet: { title: string; description: string; publishedAt: string; thumbnails?: { default?: { url: string }; medium?: { url: string } } }; statistics: { subscriberCount?: string; viewCount?: string; videoCount?: string } }> }>(`${this.apiBase}/channels`, {
       params: { part: "snippet,statistics", mine: true },
@@ -111,9 +110,9 @@ export class YouTubeProvider {
 
   async getRecentEngagement(encryptedToken: string, maxResults = 5): Promise<RecentEngagement> {
     if (!encryptedToken) {
-      return this.mockRecentEngagement();
+      throw new Error("No YouTube access token supplied.");
     }
-    // Authenticated path — propagate real failures.
+    // Propagate real failures.
     const token = this.decrypt(encryptedToken);
     const searchRes = await httpGet<{ items?: Array<{ id: { videoId: string } }> }>(`${this.apiBase}/search`, {
       params: { part: "snippet", forMine: true, type: "video", maxResults, order: "date" },
@@ -288,29 +287,6 @@ export class YouTubeProvider {
       subscribersLost: 0,
       thumbnailImpressions: 0,
       thumbnailCtr: 0,
-    };
-  }
-
-  private mockChannelStats(): ChannelStats {
-    return {
-      channelId: "mock_channel_yt",
-      title: "Canal Mock YouTube",
-      subscribers: 184200,
-      totalViews: 434400,
-      videoCount: 87,
-      fetchedAt: new Date().toISOString(),
-    };
-  }
-
-  private mockRecentEngagement(): RecentEngagement {
-    return {
-      videos: [
-        { videoId: "yt_001", title: "Fullstack com NestJS e React", views: 142500, likes: 8320, comments: 412, publishedAt: "2025-01-25T10:00:00Z" },
-        { videoId: "yt_002", title: "PostgreSQL Performance Tips", views: 98700, likes: 5640, comments: 287, publishedAt: "2025-01-22T09:00:00Z" },
-        { videoId: "yt_003", title: "Redis Caching Strategies", views: 76300, likes: 4120, comments: 198, publishedAt: "2025-01-19T11:00:00Z" },
-      ],
-      totalEngagement: 18977,
-      averageEngagementRate: 5.82,
     };
   }
 }

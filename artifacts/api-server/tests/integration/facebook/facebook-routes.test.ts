@@ -32,67 +32,96 @@ beforeEach(() => {
 
 afterAll(() => vi.restoreAllMocks());
 
+function fbRoutes() {
+  return [
+    {
+      match: (url: string) => url.includes("/me/posts"),
+      respond: () => ({
+        body: {
+          data: [
+            { id: "p1", message: "one", created_time: "2025-01-01T00:00:00Z", likes: { summary: { total_count: 3 } } },
+            { id: "p2", message: "two", created_time: "2025-01-02T00:00:00Z" },
+            { id: "p3", message: "three", created_time: "2025-01-03T00:00:00Z" },
+          ],
+        },
+      }),
+    },
+    {
+      match: (url: string) => url.includes("/me/accounts"),
+      respond: () => ({ body: { data: [{ id: "page_123", name: "Test Page", fan_count: 5000, followers_count: 5500, access_token: "page-token" }] } }),
+    },
+    {
+      match: (url: string) => url.includes("/page_123/insights"),
+      respond: () => ({ body: { data: [{ name: "page_impressions", values: [{ value: 10000 }] }] } }),
+    },
+    {
+      match: (url: string) => url.includes("/page_123/posts"),
+      respond: () => ({ body: { data: [{ id: "p1" }, { id: "p2" }] } }),
+    },
+  ];
+}
+
 describe("GET /api/facebook/page", () => {
-  it("returns the default account name when no token is connected", async () => {
+  it("returns 404 not_connected and no invented page when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/facebook/page");
-    expect(res.status).toBe(200);
-    expect(res.body.id).toBe("fb_page_001");
-    expect(res.body.name).toBe("TechDevStudio");
-    expect(res.body).toHaveProperty("followersCount");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "facebook" });
+    expect(JSON.stringify(res.body)).not.toContain("TechDevStudio");
   });
 
-  it("returns the stored account name when a token row exists", async () => {
-    tokenStore.rows = [makeToken({ platform: "facebook", accountName: "MyPage" })];
+  it("returns the stored account name plus real followers", async () => {
+    tokenStore.rows = [makeToken({ platform: "facebook", accountName: "MyPage", scope: "read_insights" })];
+    const installed = installFetchMock({ routes: fbRoutes() });
     const res = await asMember(app).get("/api/facebook/page");
+    installed.restore();
     expect(res.status).toBe(200);
     expect(res.body.name).toBe("MyPage");
+    expect(res.body.followersCount).toBe(5500);
   });
 });
 
 describe("GET /api/facebook/posts", () => {
-  it("returns the default page of posts", async () => {
+  it("returns 404 not_connected when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/facebook/posts");
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.items)).toBe(true);
-    expect(res.body.items.length).toBeGreaterThan(0);
-    expect(res.body.limit).toBe(20);
-    expect(res.body.offset).toBe(0);
-    expect(res.body.total).toBe(res.body.items.length);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "facebook" });
   });
 
-  it("respects limit and offset query params", async () => {
+  it("returns the provider's posts with limit/offset", async () => {
+    tokenStore.rows = [makeToken({ platform: "facebook" })];
+    const installed = installFetchMock({ routes: fbRoutes() });
     const res = await asMember(app).get("/api/facebook/posts?limit=2&offset=1");
+    installed.restore();
     expect(res.status).toBe(200);
-    expect(res.body.items.length).toBe(2);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["p2", "p3"]);
     expect(res.body.limit).toBe(2);
     expect(res.body.offset).toBe(1);
   });
 
-  it("falls back to defaults when query params are malformed", async () => {
-    const res = await asMember(app).get("/api/facebook/posts?limit=abc");
-    expect(res.status).toBe(200);
-    expect(res.body.limit).toBe(20);
-    expect(res.body.offset).toBe(0);
+  it("returns 502 (never placeholder posts) when the provider fails", async () => {
+    tokenStore.rows = [makeToken({ platform: "facebook" })];
+    const installed = installFetchMock({ routes: [{ match: () => true, respond: () => ({ status: 500, body: {} }) }] });
+    const res = await asMember(app).get("/api/facebook/posts");
+    installed.restore();
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe("facebook_api_failed");
   });
 });
 
 describe("GET /api/facebook/analytics", () => {
-  it("returns the mock payload with analyticsReason=not_connected when no token row exists", async () => {
+  it("returns 404 not_connected when no token row exists", async () => {
     const res = await asMember(app).get("/api/facebook/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.platform).toBe("facebook");
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "facebook" });
   });
 
-  it("returns analyticsReason=not_connected when the token is disconnected", async () => {
+  it("returns 404 not_connected when the token is disconnected", async () => {
     tokenStore.rows = [
       makeToken({ platform: "facebook", connected: false, scope: "read_insights" }),
     ];
     const res = await asMember(app).get("/api/facebook/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("not_connected");
   });
 
   it("returns normalized analytics from the provider on the happy path", async () => {

@@ -32,13 +32,11 @@ describe("YouTubeProvider scope helpers", () => {
     let restore: () => void = () => {};
     afterEach(() => restore());
 
-    it("returns mock engagement when no token is supplied (unauthenticated path)", async () => {
+    it("rejects (never returns placeholder data) when no token is supplied", async () => {
       const installed = installFetchMock({ routes: [] });
       restore = installed.restore;
 
-      const result = await provider.getRecentEngagement("");
-      expect(result.videos.length).toBeGreaterThan(0);
-      expect(result.totalEngagement).toBeGreaterThanOrEqual(0);
+      await expect(provider.getRecentEngagement("")).rejects.toThrow(/No YouTube access token/);
     });
 
     it("propagates upstream failures on the authenticated path so callers can react", async () => {

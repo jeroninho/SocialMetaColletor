@@ -61,27 +61,21 @@ afterAll(() => {
 });
 
 describe("POST /api/metadata/sync — queued path", () => {
-  it("enqueues a job when the Redis-backed queue is available", async () => {
-    const res = await asMember(app)
-      .post("/api/metadata/sync")
-      .send({ platforms: ["youtube", "instagram"] });
+  // The sync runner (syncWorkspace) and the workspace-aware job payload arrive in Task 6.
+  it.todo("enqueues a job when the Redis-backed queue is available - Task 6");
+  it.todo("asserts data.workspaceId - Task 6");
+  it.todo("uses default platforms when body omits them - Task 6");
 
-    expect(res.status).toBe(200);
-    expect(res.body.queued).toBe(true);
-    expect(res.body.jobId).toBe("job-fake-1");
-    expect(res.body.platforms).toEqual(["youtube", "instagram"]);
-    expect(queueAdd).toHaveBeenCalledTimes(1);
-    expect(queueAdd.mock.calls[0]?.[0]).toBe("sync");
-    const data = queueAdd.mock.calls[0]?.[1] as { platforms: string[] };
-    expect(data.platforms).toEqual(["youtube", "instagram"]);
+  it("answers 501 not_implemented without enqueuing anything until the runner exists", async () => {
+    const res = await asMember(app).post("/api/metadata/sync").send({ platforms: ["youtube"] });
+    expect(res.status).toBe(501);
+    expect(res.body).toEqual({ error: "not_implemented" });
+    expect(queueAdd).not.toHaveBeenCalled();
   });
 
-  it.todo("asserts data.workspaceId - Task 6");
-
-  it("uses default platforms when body omits them", async () => {
-    const res = await asMember(app).post("/api/metadata/sync").send({});
-    expect(res.status).toBe(200);
-    expect(res.body.queued).toBe(true);
-    expect(res.body.platforms).toEqual(["youtube", "instagram", "facebook"]);
+  it("rejects viewers with 403 forbidden", async () => {
+    const res = await asMember(app, { role: "viewer" }).post("/api/metadata/sync").send({});
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("forbidden");
   });
 });

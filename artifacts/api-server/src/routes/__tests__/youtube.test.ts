@@ -51,6 +51,11 @@ beforeAll(async () => {
   const { default: youtubeRouter } = await import("../youtube.js");
   app = express();
   app.use(express.json());
+  // Workspace context is applied by the real router stack; stub it here.
+  app.use((req, _res, next) => {
+    req.workspace = { id: "ws-test-1", role: "editor" };
+    next();
+  });
   app.use("/api", youtubeRouter);
 });
 
@@ -62,17 +67,16 @@ describe("GET /api/youtube/channel", () => {
   let restoreFetch: () => void = () => {};
   afterAll(() => restoreFetch());
 
-  it("returns mock channel data with analyticsAvailable=false when not connected", async () => {
+  it("returns 404 not_connected (no demo channel) when the workspace has no token", async () => {
     const { restore } = installFetchMock({ routes: [] });
     restoreFetch = restore;
 
     const res = await request(app).get("/api/youtube/channel");
     restore();
 
-    expect(res.status).toBe(200);
-    expect(res.body.id).toBe("UC_yt_demo_channel_001");
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.subscribersGained).toBe(0);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "youtube" });
+    expect(JSON.stringify(res.body)).not.toContain("TechDevChannel");
   });
 
   it("merges Data API + Analytics for connected accounts with the analytics scope", async () => {
@@ -212,17 +216,15 @@ describe("GET /api/youtube/analytics", () => {
   let restoreFetch: () => void = () => {};
   afterAll(() => restoreFetch());
 
-  it("returns mock analytics with analyticsAvailable=false when not connected", async () => {
+  it("returns 404 not_connected when the workspace has no token", async () => {
     const { restore } = installFetchMock({ routes: [] });
     restoreFetch = restore;
 
     const res = await request(app).get("/api/youtube/analytics");
     restore();
 
-    expect(res.status).toBe(200);
-    expect(res.body.platform).toBe("youtube");
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.normalized).toMatchObject({ platform: "youtube" });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "youtube" });
   });
 
   it("fuses Data API + Analytics + normalized metrics for connected accounts", async () => {

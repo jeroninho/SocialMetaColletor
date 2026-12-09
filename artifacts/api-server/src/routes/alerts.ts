@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eq, desc, and } from "drizzle-orm";
 import { db, alertRulesTable, alertHistoryTable } from "@workspace/db";
-import { authMiddleware } from "../middleware/auth.js";
+import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
 
@@ -11,11 +11,11 @@ const VALID_METRICS = ["views", "likes", "comments", "shares", "engagementRate",
 const VALID_CONDITIONS = ["above", "below"];
 const VALID_CHANNELS = ["slack", "email"];
 
-router.get("/alerts/rules", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.get("/alerts/rules", async (req, res) => {
+  const workspaceId = req.workspace!.id;
   try {
     const rules = await db.select().from(alertRulesTable)
-      .where(eq(alertRulesTable.userId, userId))
+      .where(eq(alertRulesTable.workspaceId, workspaceId))
       .orderBy(desc(alertRulesTable.createdAt));
     res.json({ items: rules });
   } catch {
@@ -23,8 +23,8 @@ router.get("/alerts/rules", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/alerts/rules", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.post("/alerts/rules", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const { name, platform, metric, condition, threshold, channel, webhookUrl, email } = req.body as {
     name: string;
     platform: string;
@@ -69,7 +69,8 @@ router.post("/alerts/rules", authMiddleware, async (req, res) => {
 
   try {
     const [rule] = await db.insert(alertRulesTable).values({
-      userId,
+      workspaceId,
+      createdBy: req.user!.sub,
       name,
       platform,
       metric,
@@ -81,18 +82,18 @@ router.post("/alerts/rules", authMiddleware, async (req, res) => {
       enabled: true,
     }).returning();
 
-    res.json(rule);
+    res.status(201).json(rule);
   } catch (err) {
     res.status(500).json({ error: "Failed to create alert rule" });
   }
 });
 
-router.patch("/alerts/rules/:id/toggle", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.patch("/alerts/rules/:id/toggle", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
     const existing = await db.select().from(alertRulesTable)
-      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.userId, userId)))
+      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.workspaceId, workspaceId)))
       .limit(1);
     if (!existing[0]) {
       res.status(404).json({ error: "Rule not found" });
@@ -100,7 +101,7 @@ router.patch("/alerts/rules/:id/toggle", authMiddleware, async (req, res) => {
     }
     const [updated] = await db.update(alertRulesTable)
       .set({ enabled: !existing[0].enabled })
-      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.userId, userId)))
+      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.workspaceId, workspaceId)))
       .returning();
     res.json(updated);
   } catch {
@@ -108,39 +109,32 @@ router.patch("/alerts/rules/:id/toggle", authMiddleware, async (req, res) => {
   }
 });
 
-router.delete("/alerts/rules/:id", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.delete("/alerts/rules/:id", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
     await db.delete(alertRulesTable)
-      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.userId, userId)));
+      .where(and(eq(alertRulesTable.id, id), eq(alertRulesTable.workspaceId, workspaceId)));
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: "Failed to delete rule" });
   }
 });
 
-router.get("/alerts/history", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.get("/alerts/history", async (req, res) => {
+  const workspaceId = req.workspace!.id;
   try {
-    const userRules = await db.select({ id: alertRulesTable.id }).from(alertRulesTable)
-      .where(eq(alertRulesTable.userId, userId));
-    const ruleIds = userRules.map((r) => r.id);
-    if (ruleIds.length === 0) {
-      res.json({ items: [] });
-      return;
-    }
     const history = await db.select().from(alertHistoryTable)
+      .where(eq(alertHistoryTable.workspaceId, workspaceId))
       .orderBy(desc(alertHistoryTable.sentAt))
       .limit(50);
-    const filtered = history.filter((h) => ruleIds.includes(h.ruleId));
-    res.json({ items: filtered });
+    res.json({ items: history });
   } catch {
     res.json({ items: [] });
   }
 });
 
-router.post("/alerts/test", authMiddleware, async (req, res) => {
+router.post("/alerts/test", requireRole("editor"), async (req, res) => {
   const { channel, webhookUrl, email } = req.body as { channel: string; webhookUrl?: string; email?: string };
 
   if (channel === "slack" && webhookUrl) {

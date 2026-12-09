@@ -1,18 +1,12 @@
 import { Router } from "express";
-import { authMiddleware } from "../middleware/auth.js";
-import { cached } from "../services/RedisClient.js";
+import { and, eq, gte, lt } from "drizzle-orm";
+import { db, metadataTable } from "@workspace/db";
+import { cached, wsKey } from "../services/RedisClient.js";
+import { listWorkspaceTokens } from "../services/workspaceData.js";
 
 const router = Router();
 
 const VALID_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
-
-const platformData: Record<string, { followers: number; views: number; likes: number; comments: number; shares: number; engagementRate: number; content: number; growthRate: number }> = {
-  youtube: { followers: 184200, views: 434400, likes: 25592, comments: 1187, shares: 0, engagementRate: 5.82, content: 5, growthRate: 3.2 },
-  instagram: { followers: 42800, views: 237700, likes: 18010, comments: 1168, shares: 0, engagementRate: 7.59, content: 5, growthRate: 5.8 },
-  facebook: { followers: 31200, views: 209600, likes: 9560, comments: 836, shares: 822, engagementRate: 6.81, content: 5, growthRate: 2.4 },
-  tiktok: { followers: 324000, views: 5491000, likes: 452500, comments: 21520, shares: 79300, engagementRate: 10.07, content: 5, growthRate: 12.5 },
-  twitter: { followers: 89400, views: 1440000, likes: 33210, comments: 1734, shares: 9332, engagementRate: 3.07, content: 5, growthRate: 7.3 },
-};
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -22,29 +16,31 @@ function isValidDate(dateStr: string): boolean {
   return !isNaN(d.getTime());
 }
 
-function generatePeriodData(platform: string, startDate: string, endDate: string) {
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  const days = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-  const base = platformData[platform];
-  if (!base) return null;
+type MetadataRow = typeof metadataTable.$inferSelect;
 
-  const points = [];
-  const numPoints = Math.min(days, 12);
-  const interval = days / numPoints;
+/** Aggregates the workspace's collected metadata rows into per-day data points. Real rows only. */
+function buildPeriodData(platform: string, startDate: string, endDate: string, rows: MetadataRow[]) {
+  const days = Math.max(1, Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400_000));
 
-  for (let i = 0; i < numPoints; i++) {
-    const date = new Date(start.getTime() + i * interval * 24 * 60 * 60 * 1000);
-    const variation = 0.8 + Math.random() * 0.4;
-    points.push({
-      date: date.toISOString().split("T")[0],
-      views: Math.round((base.views / numPoints) * variation),
-      likes: Math.round((base.likes / numPoints) * variation),
-      comments: Math.round((base.comments / numPoints) * variation),
-      shares: Math.round((base.shares / numPoints) * variation),
-      engagementRate: parseFloat((base.engagementRate * variation).toFixed(2)),
-    });
+  const byDay = new Map<string, MetadataRow[]>();
+  for (const r of rows) {
+    const day = r.collectedAt.toISOString().split("T")[0]!;
+    byDay.set(day, [...(byDay.get(day) ?? []), r]);
   }
+
+  const avg = (list: MetadataRow[]) =>
+    list.length > 0 ? list.reduce((s, r) => s + r.engagementRate, 0) / list.length : 0;
+
+  const points = [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, list]) => ({
+      date,
+      views: list.reduce((s, r) => s + r.views, 0),
+      likes: list.reduce((s, r) => s + r.likes, 0),
+      comments: list.reduce((s, r) => s + r.comments, 0),
+      shares: list.reduce((s, r) => s + r.shares, 0),
+      engagementRate: parseFloat(avg(list).toFixed(2)),
+    }));
 
   return {
     platform,
@@ -54,15 +50,16 @@ function generatePeriodData(platform: string, startDate: string, endDate: string
       totalLikes: points.reduce((s, p) => s + p.likes, 0),
       totalComments: points.reduce((s, p) => s + p.comments, 0),
       totalShares: points.reduce((s, p) => s + p.shares, 0),
-      avgEngagementRate: parseFloat((points.reduce((s, p) => s + p.engagementRate, 0) / points.length).toFixed(2)),
-      followers: base.followers,
-      growthRate: base.growthRate,
+      avgEngagementRate: parseFloat(avg(rows).toFixed(2)),
+      // Not tracked in collected metadata: reported as unknown instead of invented.
+      followers: null,
+      growthRate: null,
     },
     dataPoints: points,
   };
 }
 
-router.get("/comparator", authMiddleware, async (req, res) => {
+router.get("/comparator", async (req, res) => {
   const platformsRaw = (req.query.platforms as string) || "";
   const startDate = (req.query.startDate as string) || "";
   const endDate = (req.query.endDate as string) || "";
@@ -79,30 +76,50 @@ router.get("/comparator", authMiddleware, async (req, res) => {
     return;
   }
 
-  const effectiveStart = startDate || "2025-01-01";
-  const effectiveEnd = endDate || "2025-01-31";
-
-  if (!isValidDate(effectiveStart) || !isValidDate(effectiveEnd)) {
+  const DAY_MS = 86400_000;
+  if ((startDate && !isValidDate(startDate)) || (endDate && !isValidDate(endDate))) {
     res.status(400).json({ error: "Invalid date format. Use YYYY-MM-DD." });
     return;
   }
+
+  const effectiveEnd = endDate || new Date().toISOString().split("T")[0]!;
+  const effectiveStart =
+    startDate || new Date(new Date(effectiveEnd).getTime() - 30 * DAY_MS).toISOString().split("T")[0]!;
 
   if (new Date(effectiveStart) >= new Date(effectiveEnd)) {
     res.status(400).json({ error: "startDate must be before endDate" });
     return;
   }
 
-  const key = `comparator:${[...platforms].sort().join(",")}:${effectiveStart}:${effectiveEnd}`;
+  const workspaceId = req.workspace!.id;
+  const key = wsKey(workspaceId, `comparator:${[...platforms].sort().join(",")}:${effectiveStart}:${effectiveEnd}`);
   let hit = false;
   const payload = await cached(
     key,
     300,
-    async () => ({
-      comparison: platforms
-        .map((p) => generatePeriodData(p, effectiveStart, effectiveEnd))
-        .filter(Boolean),
-      availablePlatforms: VALID_PLATFORMS,
-    }),
+    async () => {
+      // Only platforms connected in this workspace take part in the comparison.
+      const tokens = await listWorkspaceTokens(workspaceId);
+      const connected = VALID_PLATFORMS.filter((p) => tokens.some((t) => t.platform === p && t.connected));
+      const compared = platforms.filter((p) => connected.includes(p));
+
+      const rows = compared.length === 0 ? [] : await db
+        .select()
+        .from(metadataTable)
+        .where(and(
+          eq(metadataTable.workspaceId, workspaceId),
+          gte(metadataTable.collectedAt, new Date(effectiveStart)),
+          lt(metadataTable.collectedAt, new Date(new Date(effectiveEnd).getTime() + DAY_MS)),
+        ));
+
+      return {
+        comparison: compared.map((p) =>
+          buildPeriodData(p, effectiveStart, effectiveEnd, rows.filter((r) => r.platform === p)),
+        ),
+        notConnected: platforms.filter((p) => !connected.includes(p)),
+        availablePlatforms: connected,
+      };
+    },
     { onHit: () => { hit = true; } },
   );
   res.setHeader("X-Cache", hit ? "HIT" : "MISS");

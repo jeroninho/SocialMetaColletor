@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, tokensTable } from "@workspace/db";
 import {
   ConnectYoutubeBody,
@@ -9,8 +9,9 @@ import {
 } from "@workspace/api-zod";
 import { encryptToken } from "../utils/crypto.js";
 import { YOUTUBE_ANALYTICS_SCOPE } from "../services/YouTubeProvider.js";
-import { cacheDelByPattern } from "../services/RedisClient.js";
-import { authMiddleware, adminMiddleware } from "../middleware/auth.js";
+import { cacheDelByPattern, wsKey } from "../services/RedisClient.js";
+import { workspaceContext, requireRole } from "../middleware/workspace.js";
+import { listWorkspaceTokens } from "../services/workspaceData.js";
 
 const REQUIRED_SCOPES: Record<string, string[]> = {
   youtube: [YOUTUBE_ANALYTICS_SCOPE],
@@ -33,16 +34,27 @@ function safeEncrypt(token: string): string {
   }
 }
 
+/** Drops every cached value derived from a platform's token inside one workspace (never other workspaces). */
+async function invalidatePlatformCache(workspaceId: string, platform: string): Promise<void> {
+  await Promise.all([
+    cacheDelByPattern(wsKey(workspaceId, `${platform}:`)),
+    cacheDelByPattern(wsKey(workspaceId, `provider:metrics:${platform}:`)),
+    cacheDelByPattern(wsKey(workspaceId, "dashboard:")),
+    cacheDelByPattern(wsKey(workspaceId, "comparator:")),
+  ]);
+}
+
 async function upsertConnectToken(
+  workspaceId: string,
   platform: string,
   accountName: string,
   encryptedToken: string,
 ): Promise<void> {
   await db
     .insert(tokensTable)
-    .values({ platform, accountName, accessToken: encryptedToken, connected: true })
+    .values({ workspaceId, platform, accountName, accessToken: encryptedToken, connected: true })
     .onConflictDoUpdate({
-      target: tokensTable.platform,
+      target: [tokensTable.workspaceId, tokensTable.platform],
       set: {
         accountName,
         accessToken: encryptedToken,
@@ -141,12 +153,9 @@ function isValidationError(err: unknown): err is { status: number; message: stri
   );
 }
 
-router.get("/auth/status", adminMiddleware, async (req, res) => {
+router.get("/auth/status", workspaceContext, async (req, res) => {
   try {
-    const tokens = await db
-      .select()
-      .from(tokensTable)
-      .where(eq(tokensTable.connected, true));
+    const tokens = (await listWorkspaceTokens(req.workspace!.id)).filter((t) => t.connected);
 
     const statusMap: Record<string, {
       connected: boolean;
@@ -184,7 +193,7 @@ router.get("/auth/status", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/youtube/connect", adminMiddleware, async (req, res) => {
+router.post("/auth/youtube/connect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = ConnectYoutubeBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -207,7 +216,8 @@ router.post("/auth/youtube/connect", adminMiddleware, async (req, res) => {
   try {
     const encryptedToken = safeEncrypt(accessToken);
 
-    await upsertConnectToken("youtube", accountName, encryptedToken);
+    await upsertConnectToken(req.workspace!.id, "youtube", accountName, encryptedToken);
+    await invalidatePlatformCache(req.workspace!.id, "youtube");
 
     res.json({ success: true, platform: "youtube", accountName });
   } catch (err) {
@@ -216,7 +226,7 @@ router.post("/auth/youtube/connect", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/instagram/connect", adminMiddleware, async (req, res) => {
+router.post("/auth/instagram/connect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = ConnectInstagramBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -239,7 +249,8 @@ router.post("/auth/instagram/connect", adminMiddleware, async (req, res) => {
   try {
     const encryptedToken = safeEncrypt(accessToken);
 
-    await upsertConnectToken("instagram", accountName, encryptedToken);
+    await upsertConnectToken(req.workspace!.id, "instagram", accountName, encryptedToken);
+    await invalidatePlatformCache(req.workspace!.id, "instagram");
 
     res.json({ success: true, platform: "instagram", accountName });
   } catch (err) {
@@ -248,7 +259,7 @@ router.post("/auth/instagram/connect", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/facebook/connect", adminMiddleware, async (req, res) => {
+router.post("/auth/facebook/connect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = ConnectFacebookBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -271,7 +282,8 @@ router.post("/auth/facebook/connect", adminMiddleware, async (req, res) => {
   try {
     const encryptedToken = safeEncrypt(accessToken);
 
-    await upsertConnectToken("facebook", accountName, encryptedToken);
+    await upsertConnectToken(req.workspace!.id, "facebook", accountName, encryptedToken);
+    await invalidatePlatformCache(req.workspace!.id, "facebook");
 
     res.json({ success: true, platform: "facebook", accountName });
   } catch (err) {
@@ -280,7 +292,7 @@ router.post("/auth/facebook/connect", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/:platform/disconnect", adminMiddleware, async (req, res) => {
+router.post("/auth/:platform/disconnect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = DisconnectPlatformParams.safeParse(req.params);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid platform" });
@@ -289,12 +301,11 @@ router.post("/auth/:platform/disconnect", adminMiddleware, async (req, res) => {
   const { platform } = parsed.data;
 
   try {
-    await db.delete(tokensTable).where(eq(tokensTable.platform, platform));
-    await Promise.all([
-      cacheDelByPattern(`${platform}:`),
-      cacheDelByPattern("dashboard:"),
-      cacheDelByPattern("comparator:"),
-    ]);
+    const workspaceId = req.workspace!.id;
+    await db
+      .delete(tokensTable)
+      .where(and(eq(tokensTable.workspaceId, workspaceId), eq(tokensTable.platform, platform)));
+    await invalidatePlatformCache(workspaceId, platform);
     res.json({ success: true, message: `${platform} disconnected successfully` });
   } catch (err) {
     req.log.error({ err }, "Error disconnecting platform");

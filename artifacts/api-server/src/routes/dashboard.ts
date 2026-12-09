@@ -1,9 +1,11 @@
 import { Router } from "express";
-import { desc, eq } from "drizzle-orm";
-import { db, metadataTable, tokensTable } from "@workspace/db";
+import { and, desc, eq, gte } from "drizzle-orm";
+import { db, metadataTable } from "@workspace/db";
 import { ListRecentMetadataQueryParams } from "@workspace/api-zod";
-import { cached, cacheDelByPattern } from "../services/RedisClient.js";
-import { getMetadataSyncQueue, startSyncWorker, type SyncJobData } from "../queues/metadataSyncQueue.js";
+import { cached, wsKey } from "../services/RedisClient.js";
+import { startSyncWorker } from "../queues/metadataSyncQueue.js";
+import { requireRole } from "../middleware/workspace.js";
+import { listWorkspaceTokens } from "../services/workspaceData.js";
 import { YouTubeProvider, type NormalizedPlatformMetrics } from "../services/YouTubeProvider.js";
 import { MetaProvider } from "../services/MetaProvider.js";
 import { TikTokProvider } from "../services/TikTokProvider.js";
@@ -28,13 +30,13 @@ const twitter = new TwitterProvider();
 startSyncWorker();
 
 router.get("/dashboard/summary", async (req, res) => {
-  const userId = req.user?.sub ?? "anonymous";
+  const workspaceId = req.workspace!.id;
   let hit = false;
 
   const summary = await cached(
-    `dashboard:summary:${userId}`,
+    wsKey(workspaceId, "dashboard:summary:v2"),
     CACHE_TTL,
-    async () => buildDashboardSummary(req, userId),
+    async () => buildDashboardSummary(req, workspaceId),
     { onHit: () => { hit = true; } },
   );
 
@@ -57,44 +59,17 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 
 async function buildDashboardSummary(
   req: Parameters<Parameters<typeof router.get>[1]>[0],
-  userId: string,
+  workspaceId: string,
 ) {
-  const allTokens = await db.select().from(tokensTable);
+  const allTokens = await listWorkspaceTokens(workspaceId);
   const tokenByPlatform = new Map(allTokens.map((t) => [t.platform, t] as const));
-
-  const MOCK_FALLBACKS: Record<string, NormalizedPlatformMetrics & { content: number }> = {
-    youtube: {
-      platform: "youtube", followers: 184200, totalViews: 434400, engagementRate: 5.82,
-      reach: 434400, impressions: 0, ctr: 0, watchTimeMinutes: 0, postsCount: 5,
-      periodDays: 28, lastUpdated: new Date().toISOString(), content: 5,
-    },
-    instagram: {
-      platform: "instagram", followers: 42800, totalViews: 237700, engagementRate: 7.59,
-      reach: 237700, impressions: 237700, ctr: 0, watchTimeMinutes: 0, postsCount: 5,
-      periodDays: 28, lastUpdated: new Date().toISOString(), content: 5,
-    },
-    facebook: {
-      platform: "facebook", followers: 31200, totalViews: 209600, engagementRate: 6.81,
-      reach: 209600, impressions: 209600, ctr: 0, watchTimeMinutes: 0, postsCount: 5,
-      periodDays: 28, lastUpdated: new Date().toISOString(), content: 5,
-    },
-    tiktok: {
-      platform: "tiktok", followers: 324000, totalViews: 5491000, engagementRate: 10.07,
-      reach: 5491000, impressions: 5491000, ctr: 0, watchTimeMinutes: 0, postsCount: 5,
-      periodDays: 28, lastUpdated: new Date().toISOString(), content: 5,
-    },
-    twitter: {
-      platform: "twitter", followers: 89400, totalViews: 1440000, engagementRate: 3.07,
-      reach: 1440000, impressions: 1440000, ctr: 0, watchTimeMinutes: 0, postsCount: 5,
-      periodDays: 28, lastUpdated: new Date().toISOString(), content: 5,
-    },
-  };
 
   type PlatformResult = {
     platform: string;
     connected: boolean;
     analyticsAvailable: boolean;
-    metrics: NormalizedPlatformMetrics;
+    /** null when the platform has no token in this workspace or the provider call failed. */
+    metrics: NormalizedPlatformMetrics | null;
   };
 
   async function safeFetch(
@@ -105,10 +80,10 @@ async function buildDashboardSummary(
     const token = tokenByPlatform.get(platform);
     const connected = !!token?.connected;
     if (!connected || !token?.accessToken) {
-      return { platform, connected: false, analyticsAvailable: false, metrics: MOCK_FALLBACKS[platform]! };
+      return { platform, connected: false, analyticsAvailable: false, metrics: null };
     }
 
-    const cacheKey = `provider:metrics:${platform}:${userId}:28`;
+    const cacheKey = wsKey(workspaceId, `provider:metrics:${platform}:28`);
     let providerCacheHit = false;
 
     try {
@@ -128,7 +103,7 @@ async function buildDashboardSummary(
         },
       );
       req.log.debug(
-        { platform, userId, cacheHit: providerCacheHit },
+        { platform, workspaceId, cacheHit: providerCacheHit },
         "dashboard: provider metrics",
       );
       const hasSignal =
@@ -139,7 +114,7 @@ async function buildDashboardSummary(
       return { platform, connected: true, analyticsAvailable: hasScope && hasSignal, metrics };
     } catch (err) {
       req.log.error({ err, platform }, "dashboard: normalized metrics failed");
-      return { platform, connected: true, analyticsAvailable: false, metrics: MOCK_FALLBACKS[platform]! };
+      return { platform, connected: true, analyticsAvailable: false, metrics: null };
     }
   }
 
@@ -149,7 +124,7 @@ async function buildDashboardSummary(
   const ttToken = tokenByPlatform.get("tiktok");
   const twToken = tokenByPlatform.get("twitter");
 
-  const [ytRes, igRes, fbRes, ttRes, twRes] = await Promise.all([
+  const results: PlatformResult[] = await Promise.all([
     safeFetch(
       "youtube",
       () => youtube.getNormalizedMetrics(ytToken!.accessToken, ytToken!.scope, 28),
@@ -177,35 +152,27 @@ async function buildDashboardSummary(
     ),
   ]);
 
-  const results: PlatformResult[] = [ytRes, igRes, fbRes, ttRes, twRes];
-
   const platformBreakdown = results.map((r) => ({
     platform: r.platform,
     connected: r.connected,
-    followers: r.metrics.followers,
-    content: r.metrics.postsCount,
-    engagementRate: parseFloat(r.metrics.engagementRate.toFixed(2)),
-    totalViews: r.metrics.totalViews,
-    reach: r.metrics.reach,
-    impressions: r.metrics.impressions,
-    watchTimeMinutes: r.metrics.watchTimeMinutes,
     analyticsAvailable: r.analyticsAvailable,
+    metrics: r.metrics
+      ? { ...r.metrics, engagementRate: parseFloat(r.metrics.engagementRate.toFixed(2)) }
+      : null,
   }));
 
-  const normalizedBreakdown: NormalizedPlatformMetrics[] = results.map((r) => ({
-    ...r.metrics,
-    engagementRate: parseFloat(r.metrics.engagementRate.toFixed(2)),
-  }));
-
-  const totalFollowers = normalizedBreakdown.reduce((s, p) => s + p.followers, 0);
-  const totalViews = normalizedBreakdown.reduce((s, p) => s + p.totalViews, 0);
-  const totalContent = normalizedBreakdown.reduce((s, p) => s + p.postsCount, 0);
-  const totalEngagements = normalizedBreakdown.reduce(
-    (s, p) => s + Math.round((p.engagementRate / 100) * p.totalViews),
+  // Totals only consider platforms that actually returned metrics.
+  const withMetrics = platformBreakdown.flatMap((p) => (p.metrics ? [p.metrics] : []));
+  const totalFollowers = withMetrics.reduce((s, m) => s + m.followers, 0);
+  const totalViews = withMetrics.reduce((s, m) => s + m.totalViews, 0);
+  const totalContent = withMetrics.reduce((s, m) => s + m.postsCount, 0);
+  const totalEngagements = withMetrics.reduce(
+    (s, m) => s + Math.round((m.engagementRate / 100) * m.totalViews),
     0,
   );
-  const averageEngagementRate =
-    normalizedBreakdown.reduce((s, p) => s + p.engagementRate, 0) / normalizedBreakdown.length;
+  const averageEngagementRate = withMetrics.length > 0
+    ? withMetrics.reduce((s, m) => s + m.engagementRate, 0) / withMetrics.length
+    : 0;
 
   return {
     totalPlatforms: 5,
@@ -216,7 +183,6 @@ async function buildDashboardSummary(
     totalEngagements,
     averageEngagementRate: parseFloat(averageEngagementRate.toFixed(2)),
     platformBreakdown,
-    normalizedBreakdown,
     lastSyncAt: new Date().toISOString(),
     _source: "db",
   };
@@ -225,117 +191,70 @@ async function buildDashboardSummary(
 router.get("/dashboard/recent-metadata", async (req, res) => {
   const parsed = ListRecentMetadataQueryParams.safeParse(req.query);
   const limit = parsed.success ? (parsed.data.limit ?? 10) : 10;
+  const workspaceId = req.workspace!.id;
 
   let hit = false;
   const payload = await cached(
-    `dashboard:recent:${limit}`,
+    wsKey(workspaceId, `dashboard:recent:${limit}`),
     120,
-    async () => buildRecentMetadata(limit),
+    async () => buildRecentMetadata(workspaceId, limit),
     { onHit: () => { hit = true; } },
   );
   res.setHeader("X-Cache", hit ? "HIT" : "MISS");
   res.json(payload);
 });
 
-async function buildRecentMetadata(limit: number) {
+async function buildRecentMetadata(workspaceId: string, limit: number) {
   const dbEntries = await db
     .select()
     .from(metadataTable)
+    .where(eq(metadataTable.workspaceId, workspaceId))
     .orderBy(desc(metadataTable.collectedAt))
     .limit(limit);
 
-  if (dbEntries.length > 0) {
-    return { items: dbEntries, total: dbEntries.length };
-  }
-
-  const ytEngagement = await youtube.getRecentEngagement("");
-  const fbEngagement = await meta.getFacebookRecentEngagement("");
-  const igEngagement = await meta.getInstagramRecentEngagement("");
-
-  const mockEntries = [
-    ...ytEngagement.videos.map((v, i) => ({
-      id: i + 1, platform: "youtube", contentType: "video", contentId: v.videoId,
-      title: v.title, views: v.views, likes: v.likes, comments: v.comments, shares: 0,
-      collectedAt: v.publishedAt,
-    })),
-    ...igEngagement.posts.map((p, i) => ({
-      id: i + 10, platform: "instagram", contentType: "media", contentId: p.postId,
-      title: p.caption, views: p.reach, likes: p.likes, comments: p.comments, shares: 0,
-      collectedAt: p.publishedAt,
-    })),
-    ...fbEngagement.posts.map((p, i) => ({
-      id: i + 20, platform: "facebook", contentType: "post", contentId: p.postId,
-      title: p.caption, views: p.reach, likes: p.likes, comments: p.comments, shares: p.shares,
-      collectedAt: p.publishedAt,
-    })),
-  ].slice(0, limit);
-
-  return { items: mockEntries, total: mockEntries.length };
+  return { items: dbEntries, total: dbEntries.length };
 }
 
-router.get("/dashboard/engagement-trends", async (_req, res) => {
+const TREND_DAYS = 90;
+const TREND_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"] as const;
+
+router.get("/dashboard/engagement-trends", async (req, res) => {
+  const workspaceId = req.workspace!.id;
   let hit = false;
   const payload = await cached(
-    "dashboard:trends:v1",
+    wsKey(workspaceId, "dashboard:trends:v2"),
     300,
-    async () => ({
-      period: "last-90-days",
-      dataPoints: [
-        { date: "2024-11-01", youtube: 12400, instagram: 8200, facebook: 6100, tiktok: 45000, twitter: 18000 },
-        { date: "2024-11-15", youtube: 15800, instagram: 9400, facebook: 7300, tiktok: 62000, twitter: 22000 },
-        { date: "2024-12-01", youtube: 18200, instagram: 11200, facebook: 8600, tiktok: 78000, twitter: 28000 },
-        { date: "2024-12-15", youtube: 22400, instagram: 13800, facebook: 9200, tiktok: 95000, twitter: 34000 },
-        { date: "2025-01-01", youtube: 28600, instagram: 16400, facebook: 11400, tiktok: 124000, twitter: 42000 },
-        { date: "2025-01-15", youtube: 34200, instagram: 19800, facebook: 13600, tiktok: 156000, twitter: 52000 },
-      ],
-    }),
+    async () => {
+      const since = new Date(Date.now() - TREND_DAYS * 86400_000);
+      const rows = await db
+        .select()
+        .from(metadataTable)
+        .where(and(eq(metadataTable.workspaceId, workspaceId), gte(metadataTable.collectedAt, since)))
+        .orderBy(desc(metadataTable.collectedAt));
+
+      // Real collected rows only: engagement = likes + comments + shares per day and platform.
+      const byDate = new Map<string, Record<string, number>>();
+      for (const r of rows) {
+        const date = r.collectedAt.toISOString().slice(0, 10);
+        const point = byDate.get(date) ?? Object.fromEntries(TREND_PLATFORMS.map((p) => [p, 0]));
+        point[r.platform] = (point[r.platform] ?? 0) + r.likes + r.comments + r.shares;
+        byDate.set(date, point);
+      }
+      const dataPoints = [...byDate.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, point]) => ({ date, ...point }));
+      return { period: "last-90-days", dataPoints };
+    },
     { onHit: () => { hit = true; } },
   );
   res.setHeader("X-Cache", hit ? "HIT" : "MISS");
   res.json(payload);
 });
 
-router.post("/metadata/sync", async (req, res) => {
-  const userId = req.user?.sub ?? "anonymous";
-  const platforms = (req.body as { platforms?: string[] })?.platforms ?? ["youtube", "instagram", "facebook"];
-
-  // Invalidate cached dashboard and platform analytics so the next fetch
-  // surfaces fresh numbers right after a sync is queued.
-  await Promise.all([
-    cacheDelByPattern("dashboard:"),
-    ...platforms.map((p) => cacheDelByPattern(`${p}:`)),
-    ...platforms.map((p) => cacheDelByPattern(`provider:metrics:${p}:`)),
-  ]);
-
-  const q = getMetadataSyncQueue();
-
-  if (q) {
-    const job = await q.add("sync", {
-      userId,
-      platforms,
-      requestedAt: new Date().toISOString(),
-    } satisfies SyncJobData);
-
-    res.json({
-      queued: true,
-      jobId: job.id,
-      message: "Sincronização agendada com sucesso.",
-      platforms,
-    });
-  } else {
-    try {
-      const mockEntries = [
-        { platform: "youtube", contentType: "video", contentId: "yt_vid_001", title: "Fullstack Apps with NestJS", views: 142500, likes: 8320, comments: 412, shares: 0, impressions: 0, reach: 0, engagementRate: 6.15, collectedAt: new Date() },
-        { platform: "instagram", contentType: "media", contentId: "ig_med_001", title: "Major feature shipped!", views: 45200, likes: 3420, comments: 187, shares: 0, impressions: 45200, reach: 28400, engagementRate: 7.98, collectedAt: new Date() },
-        { platform: "facebook", contentType: "post", contentId: "fb_post_001", title: "SocialMetaCollector launched", views: 32600, likes: 1240, comments: 87, shares: 156, impressions: 32600, reach: 18400, engagementRate: 4.55, collectedAt: new Date() },
-      ];
-      await db.insert(metadataTable).values(mockEntries);
-      res.json({ queued: false, success: true, message: "Sync completed", platformsSynced: platforms, syncedAt: new Date().toISOString() });
-    } catch (err) {
-      req.log.error({ err }, "Error syncing metadata");
-      res.status(500).json({ error: "sync_failed" });
-    }
-  }
+// The in-process sync runner (syncWorkspace) is delivered by Task 6; until then
+// this endpoint is intentionally not implemented rather than writing fake rows.
+router.post("/metadata/sync", requireRole("editor"), async (_req, res) => {
+  res.status(501).json({ error: "not_implemented" });
 });
 
 export default router;

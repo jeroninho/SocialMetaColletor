@@ -317,13 +317,11 @@ describe("YouTubeProvider", () => {
       );
     });
 
-    it("returns mock data when no token is supplied", async () => {
+    it("rejects (never returns placeholder data) when no token is supplied", async () => {
       const { restore } = installFetchMock({ routes: [] });
       restoreFetch = restore;
 
-      const stats = await provider.getChannelStats("");
-      expect(stats.channelId).toBe("mock_channel_yt");
-      expect(stats.subscribers).toBeGreaterThan(0);
+      await expect(provider.getChannelStats("")).rejects.toThrow(/No YouTube access token/);
     });
   });
 

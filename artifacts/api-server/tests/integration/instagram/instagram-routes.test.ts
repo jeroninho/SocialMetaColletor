@@ -32,64 +32,100 @@ beforeEach(() => {
 
 afterAll(() => vi.restoreAllMocks());
 
+function igRoutes() {
+  const recent = new Date(Date.now() - 86400_000).toISOString();
+  return [
+    {
+      match: (url: string) => url.includes("graph.instagram.com/me/media"),
+      respond: () => ({
+        body: {
+          data: [
+            { id: "m1", caption: "one", like_count: 100, comments_count: 20, timestamp: recent },
+            { id: "m2", caption: "two", like_count: 50, comments_count: 5, timestamp: recent },
+          ],
+        },
+      }),
+    },
+    {
+      match: (url: string) => url.includes("graph.instagram.com/me?") || url.endsWith("graph.instagram.com/me"),
+      respond: () => ({ body: { id: "ig1", username: "tester", account_type: "PERSONAL", media_count: 12 } }),
+    },
+    {
+      match: (url: string) => url.includes("graph.facebook.com/v18.0/me/media"),
+      respond: () => ({
+        body: {
+          data: [
+            { id: "m1", caption: "one", like_count: 100, comments_count: 20, timestamp: recent },
+            { id: "m2", caption: "two", like_count: 50, comments_count: 5, timestamp: recent },
+            { id: "m3", caption: "three", like_count: 1, comments_count: 0, timestamp: recent },
+          ],
+        },
+      }),
+    },
+  ];
+}
+
 describe("GET /api/instagram/profile", () => {
-  it("returns the default profile when no token is connected", async () => {
+  it("returns 404 not_connected and no invented profile when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/instagram/profile");
-    expect(res.status).toBe(200);
-    expect(res.body.username).toBe("techdevstudio");
-    expect(res.body).toHaveProperty("followersCount");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "instagram" });
+    expect(JSON.stringify(res.body)).not.toContain("techdevstudio");
   });
 
-  it("uses the stored account name when a token row exists", async () => {
+  it("returns the stored account name plus real provider numbers", async () => {
     tokenStore.rows = [makeToken({ platform: "instagram", accountName: "myhandle" })];
+    const installed = installFetchMock({ routes: igRoutes() });
     const res = await asMember(app).get("/api/instagram/profile");
+    installed.restore();
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("myhandle");
+    expect(res.body.mediaCount).toBe(2);
   });
 });
 
 describe("GET /api/instagram/media", () => {
-  it("returns the default media listing", async () => {
+  it("returns 404 not_connected when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/instagram/media");
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.items)).toBe(true);
-    expect(res.body.items.length).toBeGreaterThan(0);
-    expect(res.body.limit).toBe(20);
-    expect(res.body.offset).toBe(0);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "instagram" });
   });
 
-  it("respects limit and offset query params", async () => {
+  it("returns the provider's media with limit/offset", async () => {
+    tokenStore.rows = [makeToken({ platform: "instagram" })];
+    const installed = installFetchMock({ routes: igRoutes() });
     const res = await asMember(app).get("/api/instagram/media?limit=2&offset=1");
+    installed.restore();
     expect(res.status).toBe(200);
-    expect(res.body.items.length).toBe(2);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["m2", "m3"]);
     expect(res.body.limit).toBe(2);
     expect(res.body.offset).toBe(1);
   });
 
-  it("falls back to defaults when query params are malformed", async () => {
-    const res = await asMember(app).get("/api/instagram/media?limit=abc");
-    expect(res.status).toBe(200);
-    expect(res.body.limit).toBe(20);
+  it("returns 502 (never placeholder media) when the provider fails", async () => {
+    tokenStore.rows = [makeToken({ platform: "instagram" })];
+    const installed = installFetchMock({ routes: [{ match: () => true, respond: () => ({ status: 500, body: {} }) }] });
+    const res = await asMember(app).get("/api/instagram/media");
+    installed.restore();
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe("instagram_api_failed");
   });
 });
 
 describe("GET /api/instagram/analytics", () => {
-  it("returns analyticsReason=not_connected when no token row exists", async () => {
+  it("returns 404 not_connected when no token row exists", async () => {
     const res = await asMember(app).get("/api/instagram/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.platform).toBe("instagram");
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "instagram" });
   });
 
-  it("returns analyticsReason=not_connected when the token is disconnected", async () => {
+  it("returns 404 not_connected when the token is disconnected", async () => {
     tokenStore.rows = [
       makeToken({ platform: "instagram", connected: false, scope: "user_media" }),
     ];
     const res = await asMember(app).get("/api/instagram/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("not_connected");
   });
 
   it("returns normalized analytics from the provider on the happy path", async () => {

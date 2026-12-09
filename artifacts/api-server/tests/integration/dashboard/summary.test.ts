@@ -33,7 +33,7 @@ beforeEach(() => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("GET /api/dashboard/summary", () => {
-  it("returns mock fallback metrics for all 5 platforms when no tokens are connected", async () => {
+  it("reports every platform as not connected with metrics null and no fake data when the workspace has no tokens", async () => {
     const installed = installFetchMock({ routes: [] });
 
     const res = await asMember(app).get("/api/dashboard/summary");
@@ -47,21 +47,42 @@ describe("GET /api/dashboard/summary", () => {
     for (const p of res.body.platformBreakdown) {
       expect(p.connected).toBe(false);
       expect(p.analyticsAvailable).toBe(false);
+      expect(p.metrics).toBeNull();
     }
+    expect(res.body.totalFollowers).toBe(0);
+    expect(res.body.totalViews).toBe(0);
+    expect(JSON.stringify(res.body)).not.toContain("TechDevChannel");
   });
 
-  it("aggregates totals across the platformBreakdown rows", async () => {
-    const installed = installFetchMock({ routes: [] });
+  it("aggregates totals only across platforms that returned metrics", async () => {
+    tokenStore.rows = [
+      makeToken({ platform: "youtube", scope: "openid", connected: true }),
+    ];
+    const installed = installFetchMock({
+      routes: [
+        {
+          match: (url) => url.includes("youtube/v3/channels"),
+          respond: () => ({
+            body: { items: [{ id: "UC", snippet: { title: "T", description: "", publishedAt: "2020-01-01T00:00:00Z" }, statistics: { subscriberCount: "700", viewCount: "9000", videoCount: "4" } }] },
+          }),
+        },
+        { match: () => true, respond: () => ({ status: 500, body: {} }) },
+      ],
+    });
 
     const res = await asMember(app).get("/api/dashboard/summary");
     installed.restore();
 
     expect(res.status).toBe(200);
-    const sumFollowers = res.body.platformBreakdown.reduce(
-      (s: number, p: { followers: number }) => s + p.followers,
+    const withMetrics = res.body.platformBreakdown.filter((p: { metrics: unknown }) => p.metrics);
+    const sumFollowers = withMetrics.reduce(
+      (s: number, p: { metrics: { followers: number } }) => s + p.metrics.followers,
       0,
     );
     expect(res.body.totalFollowers).toBe(sumFollowers);
+    for (const p of res.body.platformBreakdown) {
+      if (p.platform !== "youtube") expect(p.metrics).toBeNull();
+    }
   });
 
   it("includes analyticsAvailable=false when token is connected but provider call fails (resilient)", async () => {
@@ -87,5 +108,6 @@ describe("GET /api/dashboard/summary", () => {
     );
     expect(yt.connected).toBe(true);
     expect(yt.analyticsAvailable).toBe(false);
+    expect(yt.metrics).toBeNull();
   });
 });

@@ -25,34 +25,25 @@ beforeAll(async () => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("GET /api/dashboard/engagement-trends", () => {
-  it("returns a non-empty 90-day trend dataset", async () => {
+  it("returns an empty 90-day dataset (no invented points) when nothing was collected", async () => {
     const res = await asMember(app).get("/api/dashboard/engagement-trends");
     expect(res.status).toBe(200);
     expect(res.body.period).toBe("last-90-days");
-    expect(Array.isArray(res.body.dataPoints)).toBe(true);
-    expect(res.body.dataPoints.length).toBeGreaterThan(0);
-    for (const point of res.body.dataPoints) {
-      expect(point).toHaveProperty("date");
-      for (const platform of ["youtube", "instagram", "facebook", "tiktok", "twitter"]) {
-        expect(point).toHaveProperty(platform);
-      }
-    }
+    expect(res.body.dataPoints).toEqual([]);
   });
 });
 
 describe("GET /api/dashboard/recent-metadata", () => {
-  it("returns mock entries when the metadata table is empty", async () => {
+  it("returns no items (never placeholder entries) when the metadata table is empty", async () => {
     const res = await asMember(app).get("/api/dashboard/recent-metadata?limit=5");
     expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.items)).toBe(true);
-    expect(res.body.items.length).toBeGreaterThan(0);
-    expect(res.body.items.length).toBeLessThanOrEqual(5);
-    expect(res.body).toHaveProperty("total");
+    expect(res.body.items).toEqual([]);
+    expect(res.body.total).toBe(0);
   });
 
   it("defaults limit when not provided", async () => {
     const res = await asMember(app).get("/api/dashboard/recent-metadata");
     expect(res.status).toBe(200);
-    expect(res.body.items.length).toBeGreaterThan(0);
+    expect(res.body.items).toEqual([]);
   });
 });

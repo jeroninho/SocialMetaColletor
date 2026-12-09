@@ -32,58 +32,75 @@ beforeEach(() => {
 
 afterAll(() => vi.restoreAllMocks());
 
+function twRoutes() {
+  const recentIso = new Date(Date.now() - 86400_000).toISOString();
+  return [
+    {
+      match: (url: string) => url.includes("/users/me"),
+      respond: () => ({
+        body: { data: { id: "tw-user-1", username: "twuser", name: "TW User", public_metrics: { followers_count: 2000, following_count: 100, tweet_count: 42, listed_count: 5 } } },
+      }),
+    },
+    {
+      match: (url: string) => url.includes("/users/tw-user-1/tweets"),
+      respond: () => ({
+        body: { data: ["t1", "t2", "t3"].map((id) => ({ id, text: id, created_at: recentIso, public_metrics: { like_count: 1, impression_count: 10 } })) },
+      }),
+    },
+  ];
+}
+
 describe("GET /api/twitter/profile", () => {
-  it("returns the default profile when no token is connected", async () => {
+  it("returns 404 not_connected and no invented profile when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/twitter/profile");
-    expect(res.status).toBe(200);
-    expect(res.body.username).toBe("techdevstudio");
-    expect(res.body).toHaveProperty("followersCount");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "twitter" });
   });
 
-  it("uses the stored account name when a token row exists", async () => {
+  it("returns the real provider profile", async () => {
     tokenStore.rows = [makeToken({ platform: "twitter", accountName: "twuser" })];
+    const installed = installFetchMock({ routes: twRoutes() });
     const res = await asMember(app).get("/api/twitter/profile");
+    installed.restore();
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("twuser");
+    expect(res.body.followersCount).toBe(2000);
   });
 });
 
 describe("GET /api/twitter/tweets", () => {
-  it("returns the default tweet listing", async () => {
+  it("returns 404 not_connected when the workspace has no token", async () => {
     const res = await asMember(app).get("/api/twitter/tweets");
-    expect(res.status).toBe(200);
-    expect(Array.isArray(res.body.items)).toBe(true);
-    expect(res.body.items.length).toBeGreaterThan(0);
-    expect(res.body.limit).toBe(20);
-    expect(res.body.offset).toBe(0);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "twitter" });
   });
 
-  it("respects limit and offset query params", async () => {
+  it("returns the provider's tweets with limit/offset", async () => {
+    tokenStore.rows = [makeToken({ platform: "twitter" })];
+    const installed = installFetchMock({ routes: twRoutes() });
     const res = await asMember(app).get("/api/twitter/tweets?limit=2&offset=1");
+    installed.restore();
     expect(res.status).toBe(200);
-    expect(res.body.items.length).toBe(2);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual(["t2", "t3"]);
     expect(res.body.limit).toBe(2);
     expect(res.body.offset).toBe(1);
   });
 });
 
 describe("GET /api/twitter/analytics", () => {
-  it("returns analyticsReason=not_connected when no token row exists", async () => {
+  it("returns 404 not_connected when no token row exists", async () => {
     const res = await asMember(app).get("/api/twitter/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.platform).toBe("twitter");
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not_connected", platform: "twitter" });
   });
 
-  it("returns analyticsReason=not_connected when the token is disconnected", async () => {
+  it("returns 404 not_connected when the token is disconnected", async () => {
     tokenStore.rows = [
       makeToken({ platform: "twitter", connected: false, scope: "tweet.read" }),
     ];
     const res = await asMember(app).get("/api/twitter/analytics");
-    expect(res.status).toBe(200);
-    expect(res.body.analyticsAvailable).toBe(false);
-    expect(res.body.analyticsReason).toBe("not_connected");
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("not_connected");
   });
 
   it("returns normalized analytics from the provider on the happy path", async () => {

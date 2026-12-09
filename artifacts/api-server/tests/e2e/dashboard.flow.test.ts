@@ -48,7 +48,9 @@ describe("E2E: dashboard summary + recent metadata + trends", () => {
     expect(recent.status).toBe(200);
 
     expect(summary.body.platformBreakdown).toHaveLength(5);
-    expect(trends.body.dataPoints.length).toBeGreaterThan(0);
-    expect(recent.body.items.length).toBeGreaterThan(0);
+    // Nothing connected or collected: honest empty states, never sample data.
+    expect(summary.body.platformBreakdown.every((p: { metrics: unknown }) => p.metrics === null)).toBe(true);
+    expect(trends.body.dataPoints).toEqual([]);
+    expect(recent.body.items).toEqual([]);
   });
 });

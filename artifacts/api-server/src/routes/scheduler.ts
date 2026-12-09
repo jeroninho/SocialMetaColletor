@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eq, desc, and, count, sql } from "drizzle-orm";
 import { db, syncSchedulesTable } from "@workspace/db";
-import { authMiddleware } from "../middleware/auth.js";
+import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
 
@@ -10,7 +10,7 @@ const activeTimers = new Map<number, NodeJS.Timeout>();
 const VALID_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
 const MAX_INTERVAL = 1440;
 const MIN_INTERVAL = 5;
-const MAX_SCHEDULES_PER_USER = 5;
+const MAX_SCHEDULES_PER_WORKSPACE = 5;
 const MAX_TOTAL_SCHEDULES = 50;
 
 async function runSyncForPlatforms(platforms: string[]) {
@@ -72,11 +72,11 @@ async function rehydrateSchedules() {
 
 rehydrateSchedules();
 
-router.get("/scheduler/schedules", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.get("/scheduler/schedules", async (req, res) => {
+  const workspaceId = req.workspace!.id;
   try {
     const schedules = await db.select().from(syncSchedulesTable)
-      .where(eq(syncSchedulesTable.userId, userId))
+      .where(eq(syncSchedulesTable.workspaceId, workspaceId))
       .orderBy(desc(syncSchedulesTable.createdAt));
     res.json({ items: schedules });
   } catch {
@@ -84,8 +84,8 @@ router.get("/scheduler/schedules", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.post("/scheduler/schedules", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const { platforms, intervalMinutes } = req.body as { platforms: string[]; intervalMinutes: number };
 
   if (!platforms?.length || !intervalMinutes) {
@@ -111,7 +111,7 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
     return;
   }
 
-  let limitError: "user" | "global" | null = null;
+  let limitError: "workspace" | "global" | null = null;
   let newSchedule: typeof syncSchedulesTable.$inferSelect | null = null;
 
   try {
@@ -121,13 +121,13 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
       // Key (42, 0) is an arbitrary stable namespace for scheduler quotas.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(42, 0)`);
 
-      const [[userCount], [totalCount]] = await Promise.all([
-        tx.select({ value: count() }).from(syncSchedulesTable).where(eq(syncSchedulesTable.userId, userId)),
+      const [[workspaceCount], [totalCount]] = await Promise.all([
+        tx.select({ value: count() }).from(syncSchedulesTable).where(eq(syncSchedulesTable.workspaceId, workspaceId)),
         tx.select({ value: count() }).from(syncSchedulesTable),
       ]);
 
-      if (userCount.value >= MAX_SCHEDULES_PER_USER) {
-        limitError = "user";
+      if (workspaceCount.value >= MAX_SCHEDULES_PER_WORKSPACE) {
+        limitError = "workspace";
         return;
       }
 
@@ -137,7 +137,8 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
       }
 
       [newSchedule] = await tx.insert(syncSchedulesTable).values({
-        userId,
+        workspaceId,
+        createdBy: req.user!.sub,
         platforms: uniquePlatforms.join(","),
         intervalMinutes,
         enabled: true,
@@ -148,8 +149,8 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
     return;
   }
 
-  if (limitError === "user") {
-    res.status(429).json({ error: `Schedule limit reached. Maximum ${MAX_SCHEDULES_PER_USER} schedules per user.` });
+  if (limitError === "workspace") {
+    res.status(429).json({ error: `Schedule limit reached. Maximum ${MAX_SCHEDULES_PER_WORKSPACE} schedules per workspace.` });
     return;
   }
   if (limitError === "global") {
@@ -161,12 +162,12 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
   res.status(201).json(newSchedule);
 });
 
-router.patch("/scheduler/schedules/:id/toggle", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.patch("/scheduler/schedules/:id/toggle", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
     const existing = await db.select().from(syncSchedulesTable)
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.userId, userId)))
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
       .limit(1);
     if (!existing[0]) {
       res.status(404).json({ error: "Schedule not found" });
@@ -174,7 +175,7 @@ router.patch("/scheduler/schedules/:id/toggle", authMiddleware, async (req, res)
     }
     const newEnabled = !existing[0].enabled;
     const [updated] = await db.update(syncSchedulesTable).set({ enabled: newEnabled })
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.userId, userId)))
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
       .returning();
 
     if (newEnabled) {
@@ -189,13 +190,13 @@ router.patch("/scheduler/schedules/:id/toggle", authMiddleware, async (req, res)
   }
 });
 
-router.delete("/scheduler/schedules/:id", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.delete("/scheduler/schedules/:id", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
     clearSchedule(id);
     await db.delete(syncSchedulesTable)
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.userId, userId)));
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)));
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: "Failed to delete schedule" });
