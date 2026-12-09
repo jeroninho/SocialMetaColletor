@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 
 interface FakeToken {
@@ -51,7 +52,7 @@ describe("Reconnect contract — /api/auth/status drives the connections-page ba
       scope: "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly",
     }];
 
-    const res = await request(app).get("/api/auth/status");
+    const res = await asAdmin(app).get("/api/auth/status");
     expect(res.status).toBe(200);
     expect(res.body.youtube.connected).toBe(true);
     expect(res.body.youtube.needsReconnect).toBe(false);
@@ -68,7 +69,7 @@ describe("Reconnect contract — /api/auth/status drives the connections-page ba
       scope: "https://www.googleapis.com/auth/youtube.readonly",
     }];
 
-    const res = await request(app).get("/api/auth/status");
+    const res = await asAdmin(app).get("/api/auth/status");
     expect(res.status).toBe(200);
     expect(res.body.youtube.needsReconnect).toBe(true);
     expect(res.body.youtube.missingScopes).toContain("https://www.googleapis.com/auth/yt-analytics.readonly");
@@ -84,14 +85,14 @@ describe("Reconnect contract — /api/auth/status drives the connections-page ba
       scope: null,
     }];
 
-    const res = await request(app).get("/api/auth/status");
+    const res = await asAdmin(app).get("/api/auth/status");
     expect(res.body.youtube.needsReconnect).toBe(true);
     expect(res.body.youtube.missingScopes.length).toBeGreaterThan(0);
   });
 
   it("unconnected platforms default to connected=false and are absent from the scope check", async () => {
     state.rows = [];
-    const res = await request(app).get("/api/auth/status");
+    const res = await asAdmin(app).get("/api/auth/status");
     expect(res.status).toBe(200);
     expect(res.body.youtube).toEqual({ connected: false });
     expect(res.body.facebook).toEqual({ connected: false });

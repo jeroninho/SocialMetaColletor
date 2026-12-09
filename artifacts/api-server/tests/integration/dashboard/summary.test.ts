@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -35,7 +36,7 @@ describe("GET /api/dashboard/summary", () => {
   it("returns mock fallback metrics for all 5 platforms when no tokens are connected", async () => {
     const installed = installFetchMock({ routes: [] });
 
-    const res = await request(app).get("/api/dashboard/summary");
+    const res = await asAdmin(app).get("/api/dashboard/summary");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -52,7 +53,7 @@ describe("GET /api/dashboard/summary", () => {
   it("aggregates totals across the platformBreakdown rows", async () => {
     const installed = installFetchMock({ routes: [] });
 
-    const res = await request(app).get("/api/dashboard/summary");
+    const res = await asAdmin(app).get("/api/dashboard/summary");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -77,7 +78,7 @@ describe("GET /api/dashboard/summary", () => {
       ],
     });
 
-    const res = await request(app).get("/api/dashboard/summary");
+    const res = await asAdmin(app).get("/api/dashboard/summary");
     installed.restore();
 
     expect(res.status).toBe(200);

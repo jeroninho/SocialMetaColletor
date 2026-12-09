@@ -62,6 +62,7 @@ describe("POST /api/auth/login", () => {
       id: "user-1",
       email: "valid@example.com",
       nome: "Valid User",
+      role: "user",
     });
   });
 

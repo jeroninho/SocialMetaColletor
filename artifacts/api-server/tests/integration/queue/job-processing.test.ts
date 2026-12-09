@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf, insertChain } from "../../utils/db-chain.js";
 
@@ -61,7 +62,7 @@ afterAll(() => {
 
 describe("POST /api/metadata/sync — queued path", () => {
   it("enqueues a job when the Redis-backed queue is available", async () => {
-    const res = await request(app)
+    const res = await asAdmin(app)
       .post("/api/metadata/sync")
       .send({ platforms: ["youtube", "instagram"] });
 
@@ -73,11 +74,12 @@ describe("POST /api/metadata/sync — queued path", () => {
     expect(queueAdd.mock.calls[0]?.[0]).toBe("sync");
     const data = queueAdd.mock.calls[0]?.[1] as { platforms: string[]; userId: string };
     expect(data.platforms).toEqual(["youtube", "instagram"]);
-    expect(data.userId).toBe("anonymous");
+    // /metadata/sync is admin-only, so the job always carries the caller id.
+    expect(data.userId).toBe("admin-1");
   });
 
   it("uses default platforms when body omits them", async () => {
-    const res = await request(app).post("/api/metadata/sync").send({});
+    const res = await asAdmin(app).post("/api/metadata/sync").send({});
     expect(res.status).toBe(200);
     expect(res.body.queued).toBe(true);
     expect(res.body.platforms).toEqual(["youtube", "instagram", "facebook"]);

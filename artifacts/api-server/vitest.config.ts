@@ -45,6 +45,7 @@ export default defineConfig({
           ],
           include: ["tests/integration/**/*.test.ts"],
           testTimeout: 15000,
+          hookTimeout: 30000,
         },
       },
       {
@@ -59,6 +60,7 @@ export default defineConfig({
           ],
           include: ["tests/e2e/**/*.test.ts"],
           testTimeout: 30000,
+          hookTimeout: 30000,
         },
       },
     ],

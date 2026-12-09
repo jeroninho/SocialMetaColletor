@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf, insertChain } from "../../utils/db-chain.js";
 
@@ -39,7 +40,7 @@ afterAll(() => vi.restoreAllMocks());
 
 describe("POST /api/metadata/sync — synchronous fallback", () => {
   it("falls back to inline mock sync when REDIS_URL is absent", async () => {
-    const res = await request(app)
+    const res = await asAdmin(app)
       .post("/api/metadata/sync")
       .send({ platforms: ["youtube", "facebook"] });
 
@@ -70,7 +71,7 @@ describe("POST /api/metadata/sync — synchronous fallback", () => {
     const { buildTestApp } = await import("../../utils/test-app.js");
     const localApp = await buildTestApp();
 
-    const res = await request(localApp)
+    const res = await asAdmin(localApp)
       .post("/api/metadata/sync")
       .send({ platforms: ["youtube"] });
 

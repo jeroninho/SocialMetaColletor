@@ -92,7 +92,7 @@ router.get("/comparator", authMiddleware, async (req, res) => {
     return;
   }
 
-  const key = `comparator:${platforms.sort().join(",")}:${effectiveStart}:${effectiveEnd}`;
+  const key = `comparator:${[...platforms].sort().join(",")}:${effectiveStart}:${effectiveEnd}`;
   let hit = false;
   const payload = await cached(
     key,

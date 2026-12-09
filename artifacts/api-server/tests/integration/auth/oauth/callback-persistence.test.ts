@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin, connectNonce } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 import { decryptToken } from "../../../../src/utils/crypto.js";
 import { installFetchMock } from "../../../../src/test/fetchMock.js";
@@ -68,7 +69,7 @@ afterAll(() => {
 });
 
 async function obtainState(platform: string): Promise<string> {
-  const res = await request(app).get(`/api/auth/${platform}/connect`).redirects(0);
+  const res = await request(app).get(`/api/auth/${platform}/connect?nonce=${await connectNonce(app)}`).redirects(0);
   expect([302, 303]).toContain(res.status);
   const url = new URL(res.headers["location"] as string);
   const state = url.searchParams.get("state");

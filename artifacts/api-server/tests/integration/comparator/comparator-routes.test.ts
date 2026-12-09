@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
-import { bearerForUser } from "../../utils/auth-headers.js";
+import { bearerForAdmin, bearerForUser } from "../../utils/auth-headers.js";
 
 vi.mock("@workspace/db", async () => {
   const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
@@ -16,7 +16,7 @@ vi.mock("@workspace/db", async () => {
 });
 
 let app: Express;
-const auth = bearerForUser({ sub: "user-1" });
+const auth = bearerForAdmin();
 
 beforeAll(async () => {
   const { buildTestApp } = await import("../../utils/test-app.js");
@@ -37,6 +37,14 @@ describe("GET /api/comparator (auth)", () => {
       .get("/api/comparator?platforms=youtube")
       .set("Authorization", "Bearer not-a-real-token");
     expect(res.status).toBe(401);
+  });
+
+  it("returns 403 for an authenticated user without the admin role", async () => {
+    const res = await request(app)
+      .get("/api/comparator?platforms=youtube")
+      .set("Authorization", bearerForUser({ sub: "user-1" }));
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("forbidden");
   });
 });
 

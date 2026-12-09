@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin, connectNonce } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 
 vi.mock("@workspace/db", async () => {
@@ -26,16 +27,19 @@ afterAll(() => vi.restoreAllMocks());
 describe("Instagram OAuth init endpoint", () => {
   it("returns 503 when INSTAGRAM_CLIENT_ID is not configured", async () => {
     delete process.env["INSTAGRAM_CLIENT_ID"];
-    const res = await request(app).get("/api/auth/instagram/connect").redirects(0);
+    delete process.env["INSTAGRAM_CLIENT_SECRET"];
+    const res = await request(app).get(`/api/auth/instagram/connect?nonce=${await connectNonce(app)}`).redirects(0);
     expect(res.status).toBe(503);
   });
 
   it("redirects with state when configured", async () => {
     process.env["INSTAGRAM_CLIENT_ID"] = "ig-id";
-    const res = await request(app).get("/api/auth/instagram/connect").redirects(0);
+    process.env["INSTAGRAM_CLIENT_SECRET"] = "ig-id-secret";
+    const res = await request(app).get(`/api/auth/instagram/connect?nonce=${await connectNonce(app)}`).redirects(0);
     expect(res.status).toBe(302);
     expect((res.headers["location"] as string)).toContain("state=");
     delete process.env["INSTAGRAM_CLIENT_ID"];
+    delete process.env["INSTAGRAM_CLIENT_SECRET"];
   });
 });
 

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -33,7 +34,7 @@ afterAll(() => vi.restoreAllMocks());
 
 describe("GET /api/twitter/profile", () => {
   it("returns the default profile when no token is connected", async () => {
-    const res = await request(app).get("/api/twitter/profile");
+    const res = await asAdmin(app).get("/api/twitter/profile");
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("techdevstudio");
     expect(res.body).toHaveProperty("followersCount");
@@ -41,7 +42,7 @@ describe("GET /api/twitter/profile", () => {
 
   it("uses the stored account name when a token row exists", async () => {
     tokenStore.rows = [makeToken({ platform: "twitter", accountName: "twuser" })];
-    const res = await request(app).get("/api/twitter/profile");
+    const res = await asAdmin(app).get("/api/twitter/profile");
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("twuser");
   });
@@ -49,7 +50,7 @@ describe("GET /api/twitter/profile", () => {
 
 describe("GET /api/twitter/tweets", () => {
   it("returns the default tweet listing", async () => {
-    const res = await request(app).get("/api/twitter/tweets");
+    const res = await asAdmin(app).get("/api/twitter/tweets");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.items)).toBe(true);
     expect(res.body.items.length).toBeGreaterThan(0);
@@ -58,7 +59,7 @@ describe("GET /api/twitter/tweets", () => {
   });
 
   it("respects limit and offset query params", async () => {
-    const res = await request(app).get("/api/twitter/tweets?limit=2&offset=1");
+    const res = await asAdmin(app).get("/api/twitter/tweets?limit=2&offset=1");
     expect(res.status).toBe(200);
     expect(res.body.items.length).toBe(2);
     expect(res.body.limit).toBe(2);
@@ -68,7 +69,7 @@ describe("GET /api/twitter/tweets", () => {
 
 describe("GET /api/twitter/analytics", () => {
   it("returns analyticsReason=not_connected when no token row exists", async () => {
-    const res = await request(app).get("/api/twitter/analytics");
+    const res = await asAdmin(app).get("/api/twitter/analytics");
     expect(res.status).toBe(200);
     expect(res.body.platform).toBe("twitter");
     expect(res.body.analyticsAvailable).toBe(false);
@@ -79,7 +80,7 @@ describe("GET /api/twitter/analytics", () => {
     tokenStore.rows = [
       makeToken({ platform: "twitter", connected: false, scope: "tweet.read" }),
     ];
-    const res = await request(app).get("/api/twitter/analytics");
+    const res = await asAdmin(app).get("/api/twitter/analytics");
     expect(res.status).toBe(200);
     expect(res.body.analyticsAvailable).toBe(false);
     expect(res.body.analyticsReason).toBe("not_connected");
@@ -149,7 +150,7 @@ describe("GET /api/twitter/analytics", () => {
       ],
     });
 
-    const res = await request(app).get("/api/twitter/analytics");
+    const res = await asAdmin(app).get("/api/twitter/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -174,7 +175,7 @@ describe("GET /api/twitter/analytics", () => {
       ],
     });
 
-    const res = await request(app).get("/api/twitter/analytics");
+    const res = await asAdmin(app).get("/api/twitter/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -210,7 +211,7 @@ describe("GET /api/twitter/analytics", () => {
       ],
     });
 
-    const res = await request(app).get("/api/twitter/analytics");
+    const res = await asAdmin(app).get("/api/twitter/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asAdmin, connectNonce } from "../utils/auth-headers.js";
 import type { Express } from "express";
 
 vi.mock("@workspace/db", async () => {
@@ -53,7 +54,7 @@ describe("E2E: OAuth provider readiness check across all platforms", () => {
   it("init endpoints return a 302 redirect with state for every configured provider", async () => {
     for (const platform of ["youtube", "instagram", "facebook"]) {
       const res = await request(app)
-        .get(`/api/auth/${platform}/connect`)
+        .get(`/api/auth/${platform}/connect?nonce=${await connectNonce(app)}`)
         .redirects(0);
       expect(res.status, `${platform} should redirect`).toBe(302);
       const location = (res.headers["location"] as string) ?? "";

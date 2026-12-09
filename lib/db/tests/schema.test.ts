@@ -8,7 +8,7 @@ import {
   alertRulesTable,
   alertHistoryTable,
   syncSchedulesTable,
-} from "../src/index.js";
+} from "../src/schema/index.js";
 
 const allTables = {
   tokensTable,
