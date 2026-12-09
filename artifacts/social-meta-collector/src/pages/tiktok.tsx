@@ -10,7 +10,7 @@ import {
 import { ConnectPlatform } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -27,9 +27,15 @@ function TikTokContent() {
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      authFetch(`${base}tiktok/profile`).then((r) => {
-        if (r.status === 404) setNotConnected(true);
-        return r.ok ? r.json() : null;
+      authFetch(`${base}tiktok/profile`).then(async (r) => {
+        if (r.ok) return r.json();
+        // Only a 404 with error "not_connected" means "no account"; other 404s
+        // (e.g. workspace_not_found) are errors, not a connect prompt.
+        if (r.status === 404) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "not_connected") setNotConnected(true);
+        }
+        return null;
       }),
       authFetch(`${base}tiktok/videos?limit=20`).then((r) => (r.ok ? r.json() : null)),
       authFetch(`${base}tiktok/analytics`).then((r) => (r.ok ? r.json() : null)),

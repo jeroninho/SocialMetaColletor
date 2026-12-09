@@ -1,8 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { listWorkspaces, type Workspace, type WorkspaceRole } from "@workspace/api-client-react";
 import { useAuth } from "@/context/auth";
-import { WORKSPACE_STORAGE_KEY } from "@/lib/api-url";
+import { WORKSPACE_NOT_FOUND_EVENT, WORKSPACE_STORAGE_KEY, isWorkspaceNotFound } from "@/lib/api-url";
 
 const RANK: Record<WorkspaceRole, number> = { viewer: 1, editor: 2, owner: 3 };
 
@@ -68,6 +68,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     },
     [queryClient],
   );
+
+  // The selected workspace was deleted or the user was removed from it: the API answers
+  // 404 workspace_not_found. Forget it, reload the list and fall back to the first one.
+  const recovering = useRef(false);
+  const recoverFromMissingWorkspace = useCallback(async () => {
+    if (recovering.current) return;
+    recovering.current = true;
+    try {
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+      setActiveId(null);
+      await refresh();
+      queryClient.clear();
+    } finally {
+      recovering.current = false;
+    }
+  }, [queryClient, refresh]);
+
+  useEffect(() => {
+    const onError = (err: unknown) => {
+      if (isWorkspaceNotFound(err)) void recoverFromMissingWorkspace();
+    };
+    const unsubQueries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") onError(event.action.error);
+    });
+    const unsubMutations = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "error") onError(event.action.error);
+    });
+    const onEvent = () => void recoverFromMissingWorkspace();
+    window.addEventListener(WORKSPACE_NOT_FOUND_EVENT, onEvent);
+    return () => {
+      unsubQueries();
+      unsubMutations();
+      window.removeEventListener(WORKSPACE_NOT_FOUND_EVENT, onEvent);
+    };
+  }, [queryClient, recoverFromMissingWorkspace]);
 
   const can = useCallback(
     (min: WorkspaceRole) => (active ? RANK[active.role] >= RANK[min] : false),

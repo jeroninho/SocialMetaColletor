@@ -21,7 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -44,7 +44,7 @@ function YouTubeContent() {
 
   const analyticsAvailable = channel?.analyticsAvailable ?? analytics?.analyticsAvailable ?? false;
   const periodDays = channel?.periodDays ?? analytics?.periodDays ?? 28;
-  const watchTimeMinutes = channel?.watchTimeMinutes ?? analytics?.watchTimeMinutes ?? 0;
+  const watchTimeMinutes = channel?.watchTimeMinutes ?? analytics?.watchTimeMinutes ?? null;
   const thumbnailImpressions = channel?.thumbnailImpressions ?? analytics?.thumbnailImpressions ?? 0;
   const thumbnailCtr = channel?.thumbnailCtr ?? analytics?.thumbnailCtr ?? 0;
   const subscribersGained = channel?.subscribersGained ?? analytics?.subscribersGained ?? 0;
@@ -109,7 +109,7 @@ function YouTubeContent() {
           { label: "Avg Engagement", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
           {
             label: `Watch Time (${periodDays}d)`,
-            value: analyticsAvailable ? `${fmt(watchTimeMinutes)} min` : "—",
+            value: analyticsAvailable && watchTimeMinutes != null ? `${fmt(watchTimeMinutes)} min` : "—",
             icon: Clock,
           },
           {

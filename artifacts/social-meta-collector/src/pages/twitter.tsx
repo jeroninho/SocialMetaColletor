@@ -10,7 +10,7 @@ import {
 import { ConnectPlatform } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -27,9 +27,15 @@ function TwitterContent() {
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      authFetch(`${base}twitter/profile`).then((r) => {
-        if (r.status === 404) setNotConnected(true);
-        return r.ok ? r.json() : null;
+      authFetch(`${base}twitter/profile`).then(async (r) => {
+        if (r.ok) return r.json();
+        // Only a 404 with error "not_connected" means "no account"; other 404s
+        // (e.g. workspace_not_found) are errors, not a connect prompt.
+        if (r.status === 404) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "not_connected") setNotConnected(true);
+        }
+        return null;
       }),
       authFetch(`${base}twitter/tweets?limit=20`).then((r) => (r.ok ? r.json() : null)),
       authFetch(`${base}twitter/analytics`).then((r) => (r.ok ? r.json() : null)),
@@ -72,7 +78,14 @@ function TwitterContent() {
         {[
           { label: "Seguidores", value: fmt(profile?.followersCount), icon: Users },
           { label: "Impressões", value: fmt(analytics?.totalViews), icon: Eye },
-          { label: "Curtidas", value: fmt(analytics?.totalLikes), icon: Heart },
+          // Real likes of the listed tweets (the analytics payload has no likes total).
+          {
+            label: "Curtidas (posts listados)",
+            value: Array.isArray(tweets?.items)
+              ? fmt(tweets.items.reduce((s: number, t: { likeCount?: number | null }) => s + (t.likeCount ?? 0), 0))
+              : "—",
+            icon: Heart,
+          },
           { label: "Taxa Eng.", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
         ].map(({ label, value, icon: Icon }) => (
           <Card key={label}>

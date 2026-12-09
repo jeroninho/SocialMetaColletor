@@ -19,12 +19,26 @@ export function getAuthHeaders(): Record<string, string> {
   return headers;
 }
 
-export function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
+/** Window event fired when the API answers 404 `workspace_not_found` for the selected workspace. */
+export const WORKSPACE_NOT_FOUND_EVENT = "smc:workspace-not-found";
+
+/** True for an API error body/ApiError carrying `workspace_not_found`. */
+export function isWorkspaceNotFound(err: unknown): boolean {
+  const e = err as { status?: number; data?: { error?: unknown } } | null;
+  return e?.status === 404 && e.data?.error === "workspace_not_found";
+}
+
+export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const headers = {
     ...getAuthHeaders(),
     ...(options.headers ?? {}),
   };
-  return fetch(url, { ...options, headers });
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 404) {
+    const body = await res.clone().json().catch(() => null);
+    if (body?.error === "workspace_not_found") window.dispatchEvent(new Event(WORKSPACE_NOT_FOUND_EVENT));
+  }
+  return res;
 }
 
 /** Returns the `next` query param only if it is a same-origin relative path. */

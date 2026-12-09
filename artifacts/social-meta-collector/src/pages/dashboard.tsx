@@ -32,7 +32,9 @@ import {
   getGridStyle,
 } from "@/lib/chart-theme";
 
-function fmt(n: number) {
+/** Unknown (null/undefined) is shown as "—", never as 0. */
+function fmt(n: number | null | undefined) {
+  if (n == null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString("pt-BR");
@@ -149,24 +151,30 @@ export default function Dashboard() {
   // Platforms without metrics (not connected / provider failed) are left out of the charts.
   const withMetrics = summary.platformBreakdown.flatMap((p) => (p.metrics ? [{ ...p, metrics: p.metrics }] : []));
 
-  const pieData = withMetrics.map((p) => ({
-    name: p.platform.charAt(0).toUpperCase() + p.platform.slice(1),
-    value: p.metrics.followers,
-    color: PLATFORM_COLORS[p.platform as keyof typeof PLATFORM_COLORS] ?? "hsl(var(--muted-foreground))",
-  }));
+  // Unknown follower counts are left out of the charts (never drawn as 0).
+  const pieData = withMetrics.flatMap((p) =>
+    p.metrics.followers == null
+      ? []
+      : [{
+          name: p.platform.charAt(0).toUpperCase() + p.platform.slice(1),
+          value: p.metrics.followers,
+          color: PLATFORM_COLORS[p.platform as keyof typeof PLATFORM_COLORS] ?? "hsl(var(--muted-foreground))",
+        }],
+  );
 
-  const barData = withMetrics.map((p) => ({
+  const barData = withMetrics.filter((p) => p.metrics.followers != null).map((p) => ({
     platform: p.platform.charAt(0).toUpperCase() + p.platform.slice(1),
     Seguidores: p.metrics.followers,
     raw: p.platform,
   }));
 
   const connectedKeys = new Set(connectedPlatforms.map((p) => p.platform));
+  // Sum of the known values of connected platforms; null (gap) when none is known that day.
   const trendData = (trends?.dataPoints ?? []).map((d) => ({
     date: d.date,
-    engaj: (Object.entries(d) as [string, string | number][]).reduce(
-      (sum, [k, v]) => (connectedKeys.has(k) && typeof v === "number" ? sum + v : sum),
-      0,
+    engaj: (Object.entries(d) as [string, string | number | null][]).reduce<number | null>(
+      (sum, [k, v]) => (connectedKeys.has(k) && typeof v === "number" ? (sum ?? 0) + v : sum),
+      null,
     ),
   }));
 
@@ -176,8 +184,8 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {statConfig.map((cfg) => {
           const Icon = cfg.icon;
-          const raw = summary[cfg.key as keyof typeof summary] as number;
-          const value = cfg.isRate ? `${raw.toFixed(2)}%` : fmt(raw);
+          const raw = summary[cfg.key as keyof typeof summary] as number | null | undefined;
+          const value = raw == null ? "—" : cfg.isRate ? `${raw.toFixed(2)}%` : fmt(raw);
 
           return (
             <Card key={cfg.key}>
@@ -376,9 +384,9 @@ export default function Dashboard() {
 
                   <div className="grid grid-cols-3 gap-2 text-center">
                     {[
-                      { label: "Seguidores", value: platform.metrics ? fmt(platform.metrics.followers) : "—" },
-                      { label: "Conteúdo", value: platform.metrics ? fmt(platform.metrics.postsCount) : "—" },
-                      { label: "Taxa Eng.", value: platform.metrics ? `${platform.metrics.engagementRate.toFixed(1)}%` : "—" },
+                      { label: "Seguidores", value: fmt(platform.metrics?.followers) },
+                      { label: "Conteúdo", value: fmt(platform.metrics?.postsCount) },
+                      { label: "Taxa Eng.", value: platform.metrics?.engagementRate != null ? `${platform.metrics.engagementRate.toFixed(1)}%` : "—" },
                     ].map(({ label, value }) => (
                       <div key={label} className="rounded-md py-2.5 px-1 bg-muted/60">
                         <p

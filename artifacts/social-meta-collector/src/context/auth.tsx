@@ -5,6 +5,8 @@ export interface AuthUser {
   id: string;
   email: string;
   nome: string;
+  /** Global app role ("admin" | "user"), independent of workspace roles. */
+  role?: string;
 }
 
 interface AuthContextValue {

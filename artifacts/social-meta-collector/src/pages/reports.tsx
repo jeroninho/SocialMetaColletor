@@ -4,6 +4,7 @@ import {
   getListRecentMetadataQueryKey,
   useGetEngagementTrends,
   getGetEngagementTrendsQueryKey,
+  getGetDashboardSummaryQueryKey,
   useSyncAllMetadata,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,7 +44,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useTheme } from "@/context/theme";
 import { PLATFORM_COLORS, getTooltipStyle, getAxisStyle, getGridStyle } from "@/lib/chart-theme";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -117,7 +118,10 @@ function ReportsContent() {
           ? `Synced: ${result.results.filter((r) => r.status === "synced").map((r) => r.platform).join(", ") || "none"}`
           : "Sync queued.",
       });
+      // New rows change the recent list, the trends and the dashboard summary.
       queryClient.invalidateQueries({ queryKey: getListRecentMetadataQueryKey({ limit: 10 }) });
+      queryClient.invalidateQueries({ queryKey: getGetEngagementTrendsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
     } catch {
       toast({ title: "Sync failed", description: "Could not sync metadata.", variant: "destructive" });
     }
@@ -131,10 +135,11 @@ function ReportsContent() {
       e.platform,
       `"${(e.title ?? e.contentId ?? "").replace(/"/g, '""')}"`,
       e.contentType,
-      e.views ?? 0,
-      e.likes ?? 0,
-      e.comments ?? 0,
-      e.shares ?? 0,
+      // Unknown (null) stays an empty cell, never 0.
+      e.views ?? "",
+      e.likes ?? "",
+      e.comments ?? "",
+      e.shares ?? "",
       new Date(e.collectedAt).toLocaleDateString("pt-BR"),
     ]);
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
@@ -181,8 +186,9 @@ function ReportsContent() {
     YouTube: dp.youtube,
     Instagram: dp.instagram,
     Facebook: dp.facebook,
-    TikTok: dp.tiktok ?? 0,
-    Twitter: dp.twitter ?? 0,
+    // null = no data that day: a gap in the line, never 0.
+    TikTok: dp.tiktok,
+    Twitter: dp.twitter,
   }));
 
   const pieData = [

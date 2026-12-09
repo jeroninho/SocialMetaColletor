@@ -30,6 +30,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { OAuthCredentialsSetup } from "@/components/oauth-credentials-setup";
 import { useWorkspace } from "@/context/workspace";
+import { useAuth } from "@/context/auth";
 import { startConnect } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 import {
@@ -399,7 +400,10 @@ function ComingSoonCard({ def }: { def: ComingSoonDef }) {
 }
 
 export default function Connections() {
-  const { can } = useWorkspace();
+  // The OAuth app credentials are global (all accounts and workspaces) and the
+  // /oauth-credentials API is admin-only: only the app admin sees this panel.
+  const { user } = useAuth();
+  const isAppAdmin = user?.role === "admin";
   const queryClient = useQueryClient();
   const { data: authStatus, isLoading } = useGetAuthStatus({
     query: { queryKey: getGetAuthStatusQueryKey() },
@@ -474,8 +478,7 @@ export default function Connections() {
       <div>
         <h2 className="text-lg font-semibold">Conexões de Plataformas</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Clique em "Conectar" para vincular sua conta via OAuth 2.0. As credenciais OAuth ficam pré-configuradas;
-          se quiser usar suas próprias, abra "Configuração avançada" no final da página.
+          Clique em "Conectar" para vincular sua conta via OAuth 2.0.
         </p>
       </div>
 
@@ -493,8 +496,8 @@ export default function Connections() {
         ))}
       </div>
 
-      {can("editor") && (
-      <div className="pt-4 border-t border-border/60">
+      {isAppAdmin && (
+      <div className="pt-4 border-t border-border/60" data-testid="app-oauth-config">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
@@ -506,7 +509,7 @@ export default function Connections() {
           ) : (
             <ChevronDown className="w-4 h-4" />
           )}
-          Configuração avançada — usar minhas próprias credenciais OAuth
+          Configuração do app (todas as contas) — credenciais OAuth
         </button>
         {showAdvanced && (
           <div className="mt-4 animate-in fade-in slide-in-from-top-2 duration-200">
