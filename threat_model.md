@@ -4,7 +4,7 @@
 
 SocialMetaCollector is a monorepo application with a React frontend and an Express API that lets users register, connect social-platform accounts, fetch social post metadata, and view analytics across YouTube, Instagram, Facebook, TikTok, and X/Twitter. In production, the main exposed surface is `artifacts/api-server`, with bearer-JWT authentication for some routes and server-side calls to external provider APIs, PostgreSQL, Redis/BullMQ, and optional inbound Meta webhooks.
 
-This scan assumes a future production deployment even though the project is not currently deployed. TLS is handled by the platform. `artifacts/mockup-sandbox` is dev-only and out of scope unless production reachability is shown.
+This scan assumes a future production deployment even though the project is not currently deployed. TLS is handled by the platform.
 
 ## Assets
 
@@ -29,7 +29,7 @@ This scan assumes a future production deployment even though the project is not 
 - Highest-risk areas: `routes/auth.ts`, `routes/oauth.ts`, `routes/fetch-metadata.ts`, `routes/dashboard.ts`, platform analytics routes, `routes/oauth-credentials.ts`, `middleware/auth.ts`
 - Public surfaces: health, webhooks, OAuth connect/callback flows, platform analytics/data routes, dashboard summary/trends, metadata fetch routes, and some connect/disconnect routes unless explicitly protected
 - Authenticated surfaces: alerts, scheduler, comparator, OAuth credential management, `/auth/me`
-- Dev-only areas usually skipped: `artifacts/mockup-sandbox`, slide deck artifacts, generated dist output unless needed to confirm runtime behavior
+- Dev-only areas usually skipped: slide deck artifacts, generated dist output unless needed to confirm runtime behavior
 
 ## Threat Categories
 
