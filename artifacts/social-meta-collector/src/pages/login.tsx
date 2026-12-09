@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { Mail, Lock, User, Eye, EyeOff, Loader2, ArrowRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/auth";
+import { getSafeNext } from "@/lib/api-url";
 
 declare global {
   interface Window {
@@ -112,7 +113,7 @@ export default function LoginPage() {
       localStorage.setItem("smc_token", data.token);
       await refetch();
       toast({ title: "Bem-vindo!", description: "Login com Google realizado com sucesso." });
-      navigate("/dashboard");
+      navigate(getSafeNext() ?? "/dashboard");
     } catch {
       setError("Erro de conexão ao autenticar com Google.");
     } finally {
@@ -154,7 +155,7 @@ export default function LoginPage() {
         title: mode === "login" ? "Bem-vindo de volta!" : "Conta criada!",
         description: mode === "login" ? "Login realizado com sucesso." : "Sua conta foi criada com sucesso.",
       });
-      navigate("/dashboard");
+      navigate(getSafeNext() ?? "/dashboard");
     } catch {
       setError("Erro de conexão. Verifique sua rede e tente novamente.");
     } finally {

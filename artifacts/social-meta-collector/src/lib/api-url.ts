@@ -26,3 +26,10 @@ export function authFetch(url: string, options: RequestInit = {}): Promise<Respo
   };
   return fetch(url, { ...options, headers });
 }
+
+/** Returns the `next` query param only if it is a same-origin relative path. */
+export function getSafeNext(search: string = window.location.search): string | null {
+  const next = new URLSearchParams(search).get("next");
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
+  return next;
+}

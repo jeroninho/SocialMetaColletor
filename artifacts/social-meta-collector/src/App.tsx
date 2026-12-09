@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/context/theme";
 import { AuthProvider } from "@/context/auth";
+import { WorkspaceProvider } from "@/context/workspace";
 import { ProtectedRoute, PublicOnlyRoute } from "@/components/protected-route";
 import NotFound from "@/pages/not-found";
 import { Layout } from "@/components/layout";
@@ -26,6 +27,8 @@ import SchedulerPage from "@/pages/scheduler";
 import Connections from "@/pages/connections";
 import FetchPage from "@/pages/fetch";
 import LoginPage from "@/pages/login";
+import InvitePage from "@/pages/invite";
+import WorkspaceMembersPage from "@/pages/workspace-members";
 import ArticlesPage from "@/pages/knowledge/articles";
 import { ArticleDetailPage } from "@/pages/knowledge/articles";
 import VideosPage from "@/pages/knowledge/videos";
@@ -44,6 +47,8 @@ function Router() {
           <LoginPage />
         </PublicOnlyRoute>
       </Route>
+
+      <Route path="/convite/:token" component={InvitePage} />
 
       {/* Protected app routes */}
       <Route>
@@ -69,6 +74,7 @@ function Router() {
               <Route path="/videos" component={VideosPage} />
               <Route path="/guide" component={GuidePage} />
               <Route path="/glossary" component={GlossaryPage} />
+              <Route path="/workspace/membros" component={WorkspaceMembersPage} />
               <Route component={NotFound} />
             </Switch>
           </Layout>
@@ -85,7 +91,9 @@ function App() {
         <TooltipProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <AuthProvider>
-              <Router />
+              <WorkspaceProvider>
+                <Router />
+              </WorkspaceProvider>
             </AuthProvider>
           </WouterRouter>
           <Toaster />

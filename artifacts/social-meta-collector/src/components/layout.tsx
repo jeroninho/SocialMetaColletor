@@ -22,10 +22,14 @@ import {
   GitCompare,
   Bell,
   Clock,
+  Loader2,
+  Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/context/theme";
 import { useAuth } from "@/context/auth";
+import { useWorkspace } from "@/context/workspace";
+import { WorkspaceSwitcher } from "@/components/workspace-switcher";
 
 /* ── Nav items ─────────────────────────────────────────── */
 const navMain = [
@@ -70,6 +74,7 @@ const pageLabels: Record<string, string> = {
   "/videos":      "Vídeos",
   "/guide":       "Guia",
   "/glossary":    "Glossário",
+  "/workspace/membros": "Membros",
 };
 
 /* ── NavLink ────────────────────────────────────────────── */
@@ -116,6 +121,7 @@ function SidebarContent({
   onLogout: () => void;
 }) {
   const { user } = useAuth();
+  const { can } = useWorkspace();
 
   return (
     <div className="flex flex-col h-full bg-sidebar text-sidebar-foreground">
@@ -134,6 +140,10 @@ function SidebarContent({
             </span>
           </span>
         </Link>
+      </div>
+
+      <div className="px-2.5 pt-3">
+        <WorkspaceSwitcher />
       </div>
 
       {/* Nav */}
@@ -178,6 +188,15 @@ function SidebarContent({
               onClick={onNav}
             />
           ))}
+          {can("owner") && (
+            <NavLink
+              href="/workspace/membros"
+              icon={Users}
+              label="Membros"
+              active={location === "/workspace/membros"}
+              onClick={onNav}
+            />
+          )}
         </div>
       </nav>
 
@@ -216,6 +235,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { theme, toggleTheme } = useTheme();
   const { logout } = useAuth();
+  const { active, error, refresh } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [, navigate] = useLocation();
 
@@ -235,6 +255,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
     document.body.style.overflow = mobileOpen ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
+
+  if (!active) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen gap-3">
+        {error ? (
+          <>
+            <p className="text-muted-foreground">Não foi possível carregar seus workspaces.</p>
+            <button className="underline text-sm" onClick={() => void refresh()}>
+              Tentar novamente
+            </button>
+          </>
+        ) : (
+          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[100dvh] flex w-full bg-background">

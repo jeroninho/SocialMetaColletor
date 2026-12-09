@@ -1,6 +1,7 @@
 import React from "react";
 import { Redirect } from "wouter";
 import { useAuth } from "@/context/auth";
+import { getSafeNext } from "@/lib/api-url";
 import { Loader2 } from "lucide-react";
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -39,7 +40,7 @@ export function PublicOnlyRoute({
   }
 
   if (user) {
-    return <Redirect to={redirectTo} />;
+    return <Redirect to={getSafeNext() ?? redirectTo} />;
   }
 
   return <>{children}</>;
