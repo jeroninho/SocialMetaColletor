@@ -238,6 +238,24 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
     installed.restore();
 
     expect(new URL(res.headers["location"] as string).searchParams.get("oauth_status")).toBe("error");
+    expect(installed.calls).toHaveLength(0); // role check precedes the code exchange
+    const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
+    expect(countRes.rows[0]!.count).toBe("0");
+  });
+
+  it("writes nothing when the member is removed between connect and callback", async () => {
+    const state = await obtainState("youtube", "ws-A");
+    await handle.pool.query("DELETE FROM workspace_members WHERE workspace_id = 'ws-A' AND user_id = 'user-1'");
+    const installed = installFetchMock({ routes: youtubeFetchRoutes({ accessToken: "a" }) });
+    const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+
+    const location = new URL(res.headers["location"] as string);
+    expect(location.searchParams.get("oauth_status")).toBe("error");
+    expect(location.searchParams.get("message")).toBe(
+      "Você não tem mais permissão para conectar contas neste workspace.",
+    );
+    expect(installed.calls).toHaveLength(0);
     const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
     expect(countRes.rows[0]!.count).toBe("0");
   });

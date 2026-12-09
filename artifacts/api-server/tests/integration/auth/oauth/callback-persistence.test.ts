@@ -3,7 +3,7 @@ import request from "supertest";
 import { asMember, connectNonce } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 import { decryptToken } from "../../../../src/utils/crypto.js";
-import { registerMembership } from "../../../utils/memberships.js";
+import { registerMembership, testMemberships } from "../../../utils/memberships.js";
 import { installFetchMock } from "../../../../src/test/fetchMock.js";
 
 interface CapturedToken {
@@ -291,6 +291,35 @@ describe("OAuth workspace binding (mocked)", () => {
       "Você não tem mais permissão para conectar contas neste workspace.",
     );
     expect(captured.last).toBeUndefined();
+    expect(installed.calls).toHaveLength(0); // role check precedes the code exchange
+  });
+
+  it("redirects with an error and writes nothing when the user is no longer a member", async () => {
+    const state = await obtainState("youtube");
+    testMemberships.clear();
+    const installed = installFetchMock({ routes: youtubeRoutes() });
+    const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+
+    const location = new URL(res.headers["location"] as string);
+    expect(location.searchParams.get("oauth_status")).toBe("error");
+    expect(location.searchParams.get("message")).toBe(
+      "Você não tem mais permissão para conectar contas neste workspace.",
+    );
+    expect(captured.last).toBeUndefined();
+    expect(installed.calls).toHaveLength(0);
+  });
+
+  it("rejects and burns a youtube state presented on the instagram callback", async () => {
+    const state = await obtainState("youtube");
+    const installed = installFetchMock({ routes: youtubeRoutes() });
+    const wrong = await request(app).get(`/api/auth/instagram/callback?code=c&state=${state}`).redirects(0);
+    expect(new URL(wrong.headers["location"] as string).searchParams.get("oauth_status")).toBe("error");
+    const retry = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+    expect(new URL(retry.headers["location"] as string).searchParams.get("oauth_status")).toBe("error");
+    expect(captured.last).toBeUndefined();
+    expect(installed.calls).toHaveLength(0);
   });
 
   it("rejects POST /auth/connect-nonce for a viewer with 403", async () => {

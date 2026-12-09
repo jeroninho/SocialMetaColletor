@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { randomBytes } from "crypto";
 import { eq, sql } from "drizzle-orm";
 import { db, tokensTable, oauthCredentialsTable } from "@workspace/db";
@@ -179,12 +179,20 @@ function safeEncrypt(token: string): string {
  * Returns false (after redirecting with an error) when the user can no longer connect.
  */
 async function assertCanConnect(
+  req: Request,
   res: Parameters<typeof redirectToFrontend>[0],
   platform: string,
   userId: string,
   workspaceId: string,
 ): Promise<boolean> {
-  const role = await getMembershipRole(userId, workspaceId);
+  let role: Awaited<ReturnType<typeof getMembershipRole>>;
+  try {
+    role = await getMembershipRole(userId, workspaceId);
+  } catch (err) {
+    req.log.error({ err, platform, workspaceId }, "Failed to verify workspace membership in OAuth callback");
+    redirectToFrontend(res, "error", platform, "Não foi possível verificar suas permissões. Tente novamente.");
+    return false;
+  }
   if (role && roleAtLeast(role, "editor")) return true;
   redirectToFrontend(res, "error", platform, "Você não tem mais permissão para conectar contas neste workspace.");
   return false;
@@ -272,7 +280,7 @@ router.get("/auth/youtube/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "youtube", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "youtube", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "youtube", stateResult.userId, stateResult.workspaceId))) return;
 
   const ytCreds = await getCreds("youtube");
   const clientId = ytCreds?.clientId;
@@ -391,7 +399,7 @@ router.get("/auth/instagram/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "instagram", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "instagram", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "instagram", stateResult.userId, stateResult.workspaceId))) return;
 
   const igCreds = await getCreds("instagram");
   const clientId = igCreds?.clientId;
@@ -515,7 +523,7 @@ router.get("/auth/facebook/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "facebook", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "facebook", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "facebook", stateResult.userId, stateResult.workspaceId))) return;
 
   const fbCreds = await getCreds("facebook");
   const clientId = fbCreds?.clientId;
@@ -646,7 +654,7 @@ router.get("/auth/tiktok/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "tiktok", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "tiktok", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "tiktok", stateResult.userId, stateResult.workspaceId))) return;
 
   const ttCreds = await getCreds("tiktok");
   const clientKey = ttCreds?.clientId;
@@ -771,7 +779,7 @@ router.get("/auth/twitter/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "twitter", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "twitter", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "twitter", stateResult.userId, stateResult.workspaceId))) return;
 
   const twCreds = await getCreds("twitter");
   const clientId = twCreds?.clientId;
@@ -901,7 +909,7 @@ router.get("/auth/ga4/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "ga4", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "ga4", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "ga4", stateResult.userId, stateResult.workspaceId))) return;
 
   const creds = await getCreds("ga4");
   if (!creds) {
@@ -1018,7 +1026,7 @@ router.get("/auth/threads/callback", async (req, res) => {
     redirectToFrontend(res as never, "error", "threads", "Invalid or expired state. Please try again.");
     return;
   }
-  if (!(await assertCanConnect(res as never, "threads", stateResult.userId, stateResult.workspaceId))) return;
+  if (!(await assertCanConnect(req, res as never, "threads", stateResult.userId, stateResult.workspaceId))) return;
 
   const creds = await getCreds("threads");
   if (!creds) {
