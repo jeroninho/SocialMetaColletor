@@ -14,6 +14,7 @@ if (!process.env.DATABASE_URL) {
 export default defineConfig({
   // Relative path: drizzle-kit globs this, and Windows backslash paths break the glob.
   schema: "./src/schema/index.ts",
+  out: "./migrations",
   dialect: "postgresql",
   dbCredentials: {
     url: process.env.DATABASE_URL,

@@ -215,8 +215,11 @@ pnpm install
 # 3. Copie .env.example para .env (na raiz) e preencha DATABASE_URL, JWT_SECRET e TOKEN_SECRET
 #    O backend e o comando de criar tabelas leem o .env automaticamente
 
-# 4. Crie as tabelas no banco
-pnpm --filter @workspace/db run push
+# 4. Crie as tabelas no banco (migrations versionadas em lib/db/migrations)
+pnpm --filter @workspace/db run migrate
+#    Banco criado antes com `push`? Rode uma vez, ANTES do migrate:
+#    pnpm --filter @workspace/db run mark-baseline
+#    (`push` continua disponivel apenas para desenvolvimento)
 
 # 5. Inicie os serviços
 pnpm --filter @workspace/api-server run dev       # Backend :8080

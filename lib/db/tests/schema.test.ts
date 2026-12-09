@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getTableName, getTableColumns } from "drizzle-orm";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import {
   tokensTable,
   metadataTable,
@@ -8,6 +9,7 @@ import {
   alertRulesTable,
   alertHistoryTable,
   syncSchedulesTable,
+  workspaceMembersTable,
 } from "../src/schema/index.js";
 
 const allTables = {
@@ -97,5 +99,16 @@ describe("@workspace/db schema integrity", () => {
       const cols = getTableColumns(table);
       expect(cols, `${name} should have id`).toHaveProperty("id");
     }
+  });
+
+  it("workspace tables and scoping columns exist", () => {
+    expect(getTableConfig(workspaceMembersTable).primaryKeys[0].columns.map(c => c.name)).toEqual(["workspace_id", "user_id"]);
+    for (const t of [tokensTable, metadataTable, alertRulesTable, alertHistoryTable, syncSchedulesTable, fetchHistoryTable]) {
+      const col = getTableConfig(t).columns.find(c => c.name === "workspace_id");
+      expect(col?.notNull).toBe(true);
+    }
+    expect(getTableConfig(tokensTable).columns.find(c => c.name === "platform")?.isUnique).toBe(false);
+    expect(getTableConfig(tokensTable).uniqueConstraints.map(u => u.columns.map(c => c.name))).toContainEqual(["workspace_id", "platform"]);
+    expect(getTableConfig(alertRulesTable).columns.some(c => c.name === "user_id")).toBe(false);
   });
 });

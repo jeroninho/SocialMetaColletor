@@ -1,10 +1,13 @@
-import { pgTable, serial, text, timestamp, boolean } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, timestamp, boolean, unique } from "drizzle-orm/pg-core";
+import { workspacesTable } from "./workspaces";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 export const tokensTable = pgTable("tokens", {
   id: serial("id").primaryKey(),
-  platform: text("platform").notNull().unique(),
+  workspaceId: text("workspace_id").notNull().references(() => workspacesTable.id, { onDelete: "cascade" }),
+  platform: text("platform").notNull(),
+  externalAccountId: text("external_account_id"),
   accountName: text("account_name").notNull(),
   accessToken: text("access_token").notNull(),
   refreshToken: text("refresh_token"),
@@ -14,7 +17,9 @@ export const tokensTable = pgTable("tokens", {
   scope: text("scope"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (table) => [
+  unique("tokens_workspace_platform_unique").on(table.workspaceId, table.platform),
+]);
 
 export const insertTokenSchema = createInsertSchema(tokensTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertToken = z.infer<typeof insertTokenSchema>;

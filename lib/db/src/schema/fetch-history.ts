@@ -1,10 +1,13 @@
 import { pgTable, serial, text, timestamp, integer, index } from "drizzle-orm/pg-core";
+import { usersTable } from "./users";
+import { workspacesTable } from "./workspaces";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 export const fetchHistoryTable = pgTable("fetch_history", {
   id: serial("id").primaryKey(),
-  userId: text("user_id").notNull(),
+  workspaceId: text("workspace_id").notNull().references(() => workspacesTable.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
   platform: text("platform").notNull(),
   url: text("url").notNull(),
   title: text("title").notNull(),
@@ -21,7 +24,7 @@ export const fetchHistoryTable = pgTable("fetch_history", {
   fetchedAt: timestamp("fetched_at").notNull().defaultNow(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
-  index("fetch_history_user_fetched_idx").on(table.userId, table.fetchedAt),
+  index("fetch_history_workspace_fetched_idx").on(table.workspaceId, table.fetchedAt),
 ]);
 
 export const insertFetchHistorySchema = createInsertSchema(fetchHistoryTable).omit({ id: true, createdAt: true });

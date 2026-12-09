@@ -10,7 +10,10 @@
   "scripts": {
     "push": "drizzle-kit push --config ./drizzle.config.ts",
     "push-force": "drizzle-kit push --force --config ./drizzle.config.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate": "drizzle-kit generate --config ./drizzle.config.ts",
+    "migrate": "drizzle-kit migrate --config ./drizzle.config.ts",
+    "mark-baseline": "node --env-file-if-exists=../../.env --experimental-strip-types ./scripts/mark-baseline.ts"
   },
   "dependencies": {
     "drizzle-orm": "catalog:",
