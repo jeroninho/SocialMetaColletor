@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import {
   db,
   workspacesTable,
@@ -30,6 +30,8 @@ export async function createWorkspace(
 /** Creates "Pessoal de {nome}" when the user belongs to no workspace. */
 export async function ensureWorkspaceForUser(userId: string, nome: string): Promise<void> {
   await db.transaction(async (tx) => {
+    // Serialize per user so concurrent calls cannot both create a personal workspace.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
     const existing = await tx
       .select({ workspaceId: workspaceMembersTable.workspaceId })
       .from(workspaceMembersTable)

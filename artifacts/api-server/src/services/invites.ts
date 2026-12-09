@@ -121,9 +121,29 @@ export async function acceptInvite(
       };
     }
 
-    await tx
+    const inserted = await tx
       .insert(workspaceMembersTable)
-      .values({ workspaceId: invite.workspaceId, userId, role: invite.role });
+      .values({ workspaceId: invite.workspaceId, userId, role: invite.role })
+      .onConflictDoNothing()
+      .returning({ role: workspaceMembersTable.role });
+    if (inserted.length === 0) {
+      // A concurrent accept already made this user a member; keep their role.
+      const [current] = await tx
+        .select({ role: workspaceMembersTable.role })
+        .from(workspaceMembersTable)
+        .where(
+          and(
+            eq(workspaceMembersTable.workspaceId, invite.workspaceId),
+            eq(workspaceMembersTable.userId, userId),
+          ),
+        )
+        .limit(1);
+      return {
+        workspaceId: invite.workspaceId,
+        role: (current?.role ?? invite.role) as WorkspaceRole,
+        alreadyMember: true,
+      };
+    }
     return {
       workspaceId: invite.workspaceId,
       role: invite.role as WorkspaceRole,

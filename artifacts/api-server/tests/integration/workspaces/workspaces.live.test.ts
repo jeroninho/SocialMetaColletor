@@ -82,6 +82,16 @@ describe.skipIf(!liveAvailable)("workspaces — live Postgres", () => {
     expect(list.body.workspaces[0]).toMatchObject({ name: "Pessoal de Ana Silva", role: "owner" });
   });
 
+  it("concurrent GET /workspaces for a membership-less user creates exactly one workspace", async () => {
+    const auth = await seedUser("racer", "Rui");
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => as(auth).get("/api/workspaces")),
+    );
+    for (const r of results) expect(r.status).toBe(200);
+    const { rows } = await handle.pool.query<{ c: string }>("SELECT COUNT(*)::text AS c FROM workspaces");
+    expect(rows[0]!.c).toBe("1");
+  });
+
   it("requires authentication", async () => {
     const res = await request(app).get("/api/workspaces");
     expect(res.status).toBe(401);
