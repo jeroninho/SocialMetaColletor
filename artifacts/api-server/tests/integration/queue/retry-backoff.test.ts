@@ -138,7 +138,7 @@ describe("metadataSyncQueue processor — per-platform error isolation", () => {
 
     startSyncWorker();
     const q = getMetadataSyncQueue()!;
-    await q.add("sync", { userId: "u1", platforms: ["youtube"], requestedAt: new Date().toISOString() });
+    await q.add("sync", { workspaceId: "ws-1", platforms: ["youtube"], requestedBy: "u1" });
 
     await bull.drain(3);
 
@@ -168,7 +168,7 @@ describe("metadataSyncQueue processor — per-platform error isolation", () => {
 
     startSyncWorker();
     const q = getMetadataSyncQueue()!;
-    await q.add("sync", { userId: "u1", platforms: ["facebook"], requestedAt: new Date().toISOString() });
+    await q.add("sync", { workspaceId: "ws-1", platforms: ["facebook"], requestedBy: "u1" });
 
     await bull.drain(3);
 

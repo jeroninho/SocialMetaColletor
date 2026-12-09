@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { eq, desc, and, count, sql } from "drizzle-orm";
 import { db, syncSchedulesTable } from "@workspace/db";
+import { syncWorkspace } from "../services/syncRunner.js";
 import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
@@ -13,23 +14,7 @@ const MIN_INTERVAL = 5;
 const MAX_SCHEDULES_PER_WORKSPACE = 5;
 const MAX_TOTAL_SCHEDULES = 50;
 
-async function runSyncForPlatforms(platforms: string[]) {
-  for (const platform of platforms) {
-    try {
-      const baseUrl = `http://localhost:${process.env.PORT || 3001}`;
-      const response = await fetch(`${baseUrl}/api/${platform}/analytics`);
-      if (response.ok) {
-        console.log(`[Scheduler] Synced ${platform} metrics`);
-      } else {
-        console.warn(`[Scheduler] Failed to sync ${platform}: ${response.status}`);
-      }
-    } catch (err) {
-      console.error(`[Scheduler] Error syncing ${platform}:`, err);
-    }
-  }
-}
-
-function scheduleSync(scheduleId: number, intervalMinutes: number, platforms: string[]) {
+function scheduleSync(scheduleId: number, workspaceId: string, intervalMinutes: number, platforms: string[]) {
   clearSchedule(scheduleId);
   const timer = setInterval(async () => {
     try {
@@ -38,7 +23,10 @@ function scheduleSync(scheduleId: number, intervalMinutes: number, platforms: st
         clearSchedule(scheduleId);
         return;
       }
-      await runSyncForPlatforms(platforms);
+      const results = await syncWorkspace(schedule[0].workspaceId, platforms);
+      for (const r of results.filter((x) => x.status === "failed")) {
+        console.warn(`[Scheduler] ${r.platform} failed: ${r.error}`);
+      }
       await db.update(syncSchedulesTable).set({ lastRunAt: new Date() }).where(eq(syncSchedulesTable.id, scheduleId));
       console.log(`[Scheduler] Auto-sync executed for platforms: ${platforms.join(", ")}`);
     } catch (err) {
@@ -56,11 +44,11 @@ function clearSchedule(scheduleId: number) {
   }
 }
 
-async function rehydrateSchedules() {
+export async function rehydrateSchedules() {
   try {
     const schedules = await db.select().from(syncSchedulesTable).where(eq(syncSchedulesTable.enabled, true));
     for (const schedule of schedules) {
-      scheduleSync(schedule.id, schedule.intervalMinutes, schedule.platforms.split(","));
+      scheduleSync(schedule.id, schedule.workspaceId, schedule.intervalMinutes, schedule.platforms.split(","));
     }
     if (schedules.length > 0) {
       console.log(`[Scheduler] Rehydrated ${schedules.length} active schedule(s)`);
@@ -158,7 +146,7 @@ router.post("/scheduler/schedules", requireRole("editor"), async (req, res) => {
     return;
   }
 
-  scheduleSync(newSchedule!.id, intervalMinutes, uniquePlatforms);
+  scheduleSync(newSchedule!.id, workspaceId, intervalMinutes, uniquePlatforms);
   res.status(201).json(newSchedule);
 });
 
@@ -183,7 +171,7 @@ router.patch("/scheduler/schedules/:id/toggle", requireRole("editor"), async (re
     }
 
     if (newEnabled) {
-      scheduleSync(id, existing[0].intervalMinutes, existing[0].platforms.split(","));
+      scheduleSync(id, existing[0].workspaceId, existing[0].intervalMinutes, existing[0].platforms.split(","));
     } else {
       clearSchedule(id);
     }

@@ -39,17 +39,21 @@ beforeEach(() => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("POST /api/metadata/sync — synchronous fallback", () => {
-  // The in-process sync runner arrives in Task 6.
-  it.todo("runs the in-process sync runner when REDIS_URL is absent - Task 6");
-  it.todo("returns 500 + sync_failed when the runner fails - Task 6");
-
-  it("never writes fake rows: answers 501 and inserts nothing when REDIS_URL is absent", async () => {
-    const res = await asMember(app)
-      .post("/api/metadata/sync")
-      .send({ platforms: ["youtube", "facebook"] });
-
-    expect(res.status).toBe(501);
-    expect(res.body).toEqual({ error: "not_implemented" });
+  it("runs the in-process sync runner when REDIS_URL is absent", async () => {
+    const res = await asMember(app).post("/api/metadata/sync").send({ platforms: ["youtube", "facebook"] });
+    expect(res.status).toBe(200);
+    expect(res.body.results).toEqual([
+      { platform: "youtube", status: "not_connected", inserted: 0 },
+      { platform: "facebook", status: "not_connected", inserted: 0 },
+    ]);
     expect(state.inserted).toHaveLength(0);
+  });
+
+  it("returns 500 + sync_failed when the runner itself throws", async () => {
+    const runner = await import("../../../src/services/syncRunner.js");
+    vi.spyOn(runner, "syncWorkspace").mockRejectedValueOnce(new Error("boom"));
+    const res = await asMember(app).post("/api/metadata/sync").send({ platforms: ["youtube"] });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "sync_failed" });
   });
 });

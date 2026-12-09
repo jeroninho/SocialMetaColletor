@@ -3,7 +3,8 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { db, metadataTable } from "@workspace/db";
 import { ListRecentMetadataQueryParams } from "@workspace/api-zod";
 import { cached, wsKey } from "../services/RedisClient.js";
-import { startSyncWorker } from "../queues/metadataSyncQueue.js";
+import { getMetadataSyncQueue, startSyncWorker } from "../queues/metadataSyncQueue.js";
+import { syncWorkspace } from "../services/syncRunner.js";
 import { requireRole } from "../middleware/workspace.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
 import { YouTubeProvider, type NormalizedPlatformMetrics } from "../services/YouTubeProvider.js";
@@ -251,10 +252,33 @@ router.get("/dashboard/engagement-trends", async (req, res) => {
   res.json(payload);
 });
 
-// The in-process sync runner (syncWorkspace) is delivered by Task 6; until then
-// this endpoint is intentionally not implemented rather than writing fake rows.
-router.post("/metadata/sync", requireRole("editor"), async (_req, res) => {
-  res.status(501).json({ error: "not_implemented" });
+const SYNC_DEFAULT_PLATFORMS = ["youtube", "instagram", "facebook"];
+
+router.post("/metadata/sync", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
+  const body = (req.body ?? {}) as { platforms?: unknown };
+  const platforms =
+    Array.isArray(body.platforms) && body.platforms.length > 0
+      ? body.platforms.filter((p): p is string => typeof p === "string")
+      : SYNC_DEFAULT_PLATFORMS;
+
+  try {
+    const queue = getMetadataSyncQueue();
+    if (queue) {
+      const job = await queue.add("sync", {
+        workspaceId,
+        platforms,
+        requestedBy: req.user?.sub ?? null,
+      });
+      res.status(202).json({ jobId: job.id });
+      return;
+    }
+    const results = await syncWorkspace(workspaceId, platforms);
+    res.json({ results });
+  } catch (err) {
+    console.error("[Sync] Failed to run sync:", err);
+    res.status(500).json({ error: "sync_failed" });
+  }
 });
 
 export default router;
