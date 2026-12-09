@@ -6,7 +6,7 @@ import { Users, Eye, Heart, MessageCircle, Share2, TrendingUp, Play } from "luci
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { getApiUrl } from "@/lib/api-url";
+import { authFetch, getApiUrl } from "@/lib/api-url";
 
 function fmt(n?: number) {
   if (n === undefined || n === null) return "—";
@@ -24,9 +24,9 @@ export default function TikTokPage() {
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      fetch(`${base}tiktok/profile`).then((r) => r.json()),
-      fetch(`${base}tiktok/videos?limit=20`).then((r) => r.json()),
-      fetch(`${base}tiktok/analytics`).then((r) => r.json()),
+      authFetch(`${base}tiktok/profile`).then((r) => r.json()),
+      authFetch(`${base}tiktok/videos?limit=20`).then((r) => r.json()),
+      authFetch(`${base}tiktok/analytics`).then((r) => r.json()),
     ]).then(([p, v, a]) => {
       setProfile(p);
       setVideos(v);

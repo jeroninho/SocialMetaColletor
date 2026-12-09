@@ -5,18 +5,12 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
-import type { InstagramMediaMediaType } from "./instagramMediaMediaType";
 
 export interface InstagramMedia {
   id: string;
   caption?: string;
-  mediaType: InstagramMediaMediaType;
   likeCount: number;
   commentsCount: number;
-  reach?: number;
-  impressions?: number;
-  mediaUrl?: string;
-  thumbnailUrl?: string;
   timestamp?: Date;
   platform?: string;
 }

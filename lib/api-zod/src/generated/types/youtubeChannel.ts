@@ -5,6 +5,7 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
+import type { AnalyticsReason } from "./analyticsReason";
 
 export interface YoutubeChannel {
   id: string;
@@ -13,8 +14,10 @@ export interface YoutubeChannel {
   subscriberCount: number;
   videoCount: number;
   viewCount: number;
-  thumbnailUrl?: string;
+  /** @nullable */
+  thumbnailUrl?: string | null;
   publishedAt?: Date;
+  analyticsReason?: AnalyticsReason;
   /** Whether YouTube Analytics API data is available (requires yt-analytics.readonly scope) */
   analyticsAvailable?: boolean;
   /** Period in days the analytics metrics cover */

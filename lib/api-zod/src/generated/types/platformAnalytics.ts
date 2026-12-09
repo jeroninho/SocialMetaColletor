@@ -5,23 +5,28 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
+import type { AnalyticsReason } from "./analyticsReason";
 import type { NormalizedPlatformMetrics } from "./normalizedPlatformMetrics";
 import type { TopContentItem } from "./topContentItem";
 
+/**
+ * When `analyticsReason` is `upstream_error` only `platform`, `analyticsAvailable` and `analyticsReason` are present.
+ */
 export interface PlatformAnalytics {
   platform: string;
-  totalContent: number;
-  totalViews: number;
-  totalLikes: number;
-  totalComments: number;
+  totalContent?: number;
+  totalViews?: number;
+  totalLikes?: number;
+  totalComments?: number;
   totalShares?: number;
-  averageEngagementRate: number;
-  followerCount: number;
+  averageEngagementRate?: number;
+  followerCount?: number;
   growthRate?: number;
   topContent?: TopContentItem[];
   normalized?: NormalizedPlatformMetrics;
-  /** Whether real analytics data is available (vs metadata-only or mock) */
-  analyticsAvailable?: boolean;
+  /** Whether real analytics data is available */
+  analyticsAvailable: boolean;
+  analyticsReason: AnalyticsReason;
   watchTimeMinutes?: number;
   thumbnailImpressions?: number;
   thumbnailCtr?: number;

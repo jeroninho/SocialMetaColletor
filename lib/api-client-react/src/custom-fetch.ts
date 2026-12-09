@@ -8,6 +8,8 @@ export type BodyType<T> = T;
 
 export type AuthTokenGetter = () => Promise<string | null> | string | null;
 
+export type WorkspaceGetter = () => string | null;
+
 const NO_BODY_STATUS = new Set([204, 205, 304]);
 const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 
@@ -17,6 +19,7 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
+let _workspaceGetter: WorkspaceGetter | null = null;
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -42,6 +45,16 @@ export function setBaseUrl(url: string | null): void {
  */
 export function setAuthTokenGetter(getter: AuthTokenGetter | null): void {
   _authTokenGetter = getter;
+}
+
+/**
+ * Register a getter that supplies the active workspace id.  Before every
+ * fetch the getter is invoked; when it returns a non-empty string, an
+ * `X-Workspace-Id` header is attached to the request.
+ * Pass `null` to clear the getter.
+ */
+export function setWorkspaceGetter(getter: WorkspaceGetter | null): void {
+  _workspaceGetter = getter;
 }
 
 function isRequest(input: RequestInfo | URL): input is Request {
@@ -355,6 +368,13 @@ export async function customFetch<T = unknown>(
     const token = await _authTokenGetter();
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
+    }
+  }
+
+  if (_workspaceGetter && !headers.has("x-workspace-id")) {
+    const workspaceId = _workspaceGetter();
+    if (workspaceId) {
+      headers.set("x-workspace-id", workspaceId);
     }
   }
 

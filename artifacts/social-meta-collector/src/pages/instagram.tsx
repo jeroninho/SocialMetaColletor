@@ -62,21 +62,11 @@ export default function InstagramPage() {
             </div>
           ) : profile ? (
             <div className="flex items-start gap-4">
-              {profile.profilePictureUrl && (
-                <img src={profile.profilePictureUrl} alt={profile.username} className="w-16 h-16 rounded-full object-cover" />
-              )}
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold">@{profile.username}</h2>
-                  {profile.name && <span className="text-muted-foreground text-sm">{profile.name}</span>}
                   <Badge variant="outline">Instagram</Badge>
                 </div>
-                {profile.biography && (
-                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl line-clamp-2">{profile.biography}</p>
-                )}
-                {profile.website && (
-                  <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-xs text-primary mt-1 block">{profile.website}</a>
-                )}
               </div>
             </div>
           ) : null}
@@ -86,9 +76,8 @@ export default function InstagramPage() {
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: "Followers", value: fmt(profile?.followersCount), icon: Users },
-          { label: "Following", value: fmt(profile?.followingCount), icon: Users },
-          { label: "Media", value: fmt(profile?.mediaCount), icon: Image },
+          { label: "Followers", value: fmt(profile?.followersCount ?? undefined), icon: Users },
+          { label: "Media", value: fmt(profile?.mediaCount ?? undefined), icon: Image },
           { label: "Avg Engagement", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
         ].map(({ label, value, icon: Icon }) => (
           <Card key={label}>
@@ -135,11 +124,9 @@ export default function InstagramPage() {
                         {m.caption ? m.caption.slice(0, 70) + (m.caption.length > 70 ? "..." : "") : "—"}
                       </TableCell>
                       <TableCell>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${mediaTypeColors[m.mediaType] ?? ""}`}>
-                          {(m.mediaType ?? "—").replace("_", " ")}
-                        </span>
+                        <span className="text-xs text-muted-foreground">—</span>
                       </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">{fmt(m.impressions)}</TableCell>
+                      <TableCell className="text-right text-sm tabular-nums">—</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(m.likeCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(m.commentsCount)}</TableCell>
                       <TableCell className="text-right text-sm text-muted-foreground">

@@ -4,10 +4,19 @@ export function getApiUrl(): string {
   return "/api/";
 }
 
+export const WORKSPACE_STORAGE_KEY = "smc_workspace";
+
+export function getWorkspaceId(): string | null {
+  return localStorage.getItem(WORKSPACE_STORAGE_KEY);
+}
+
 export function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
   const token = localStorage.getItem("smc_token");
-  if (!token) return {};
-  return { Authorization: `Bearer ${token}` };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const workspaceId = getWorkspaceId();
+  if (workspaceId) headers["X-Workspace-Id"] = workspaceId;
+  return headers;
 }
 
 export function authFetch(url: string, options: RequestInit = {}): Promise<Response> {

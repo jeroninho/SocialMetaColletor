@@ -6,7 +6,7 @@ import { Users, Eye, Heart, MessageCircle, Repeat, TrendingUp, Bookmark } from "
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { getApiUrl } from "@/lib/api-url";
+import { authFetch, getApiUrl } from "@/lib/api-url";
 
 function fmt(n?: number) {
   if (n === undefined || n === null) return "—";
@@ -24,9 +24,9 @@ export default function TwitterPage() {
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      fetch(`${base}twitter/profile`).then((r) => r.json()),
-      fetch(`${base}twitter/tweets?limit=20`).then((r) => r.json()),
-      fetch(`${base}twitter/analytics`).then((r) => r.json()),
+      authFetch(`${base}twitter/profile`).then((r) => r.json()),
+      authFetch(`${base}twitter/tweets?limit=20`).then((r) => r.json()),
+      authFetch(`${base}twitter/analytics`).then((r) => r.json()),
     ]).then(([p, t, a]) => {
       setProfile(p);
       setTweets(t);

@@ -5,10 +5,12 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
+import type { SyncPlatformResult } from "./syncPlatformResult";
 
+/**
+ * 202 carries `jobId` (queued); 200 carries `results` (ran inline).
+ */
 export interface SyncResponse {
-  success: boolean;
-  message: string;
-  platformsSynced: string[];
-  syncedAt?: Date;
+  jobId?: string;
+  results?: SyncPlatformResult[];
 }

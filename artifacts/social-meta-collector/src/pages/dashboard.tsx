@@ -124,15 +124,18 @@ export default function Dashboard() {
     );
   }
 
-  const pieData = summary.platformBreakdown.map((p) => ({
+  // Platforms without metrics (not connected / provider failed) are left out of the charts.
+  const withMetrics = summary.platformBreakdown.flatMap((p) => (p.metrics ? [{ ...p, metrics: p.metrics }] : []));
+
+  const pieData = withMetrics.map((p) => ({
     name: p.platform.charAt(0).toUpperCase() + p.platform.slice(1),
-    value: p.followers,
+    value: p.metrics.followers,
     color: PLATFORM_COLORS[p.platform as keyof typeof PLATFORM_COLORS] ?? "hsl(var(--muted-foreground))",
   }));
 
-  const barData = summary.platformBreakdown.map((p) => ({
+  const barData = withMetrics.map((p) => ({
     platform: p.platform.charAt(0).toUpperCase() + p.platform.slice(1),
-    Seguidores: p.followers,
+    Seguidores: p.metrics.followers,
     raw: p.platform,
   }));
 
@@ -347,9 +350,9 @@ export default function Dashboard() {
 
                   <div className="grid grid-cols-3 gap-2 text-center">
                     {[
-                      { label: "Seguidores", value: fmt(platform.followers) },
-                      { label: "Conteúdo", value: fmt(platform.content) },
-                      { label: "Taxa Eng.", value: `${platform.engagementRate.toFixed(1)}%` },
+                      { label: "Seguidores", value: platform.metrics ? fmt(platform.metrics.followers) : "—" },
+                      { label: "Conteúdo", value: platform.metrics ? fmt(platform.metrics.postsCount) : "—" },
+                      { label: "Taxa Eng.", value: platform.metrics ? `${platform.metrics.engagementRate.toFixed(1)}%` : "—" },
                     ].map(({ label, value }) => (
                       <div key={label} className="rounded-md py-2.5 px-1 bg-muted/60">
                         <p

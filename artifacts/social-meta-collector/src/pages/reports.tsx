@@ -107,10 +107,12 @@ export default function Reports() {
 
   const handleSync = async () => {
     try {
-      const result = await sync.mutateAsync();
+      const result = await sync.mutateAsync({ data: {} });
       toast({
         title: "Sync complete",
-        description: `Synced: ${result.platformsSynced.join(", ")}`,
+        description: result.results
+          ? `Synced: ${result.results.filter((r) => r.status === "synced").map((r) => r.platform).join(", ") || "none"}`
+          : "Sync queued.",
       });
       queryClient.invalidateQueries({ queryKey: getListRecentMetadataQueryKey({ limit: 10 }) });
     } catch {

@@ -1,8 +1,10 @@
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setAuthTokenGetter } from "@workspace/api-client-react";
+import { setAuthTokenGetter, setWorkspaceGetter } from "@workspace/api-client-react";
+import { getWorkspaceId } from "@/lib/api-url";
 
 setAuthTokenGetter(() => localStorage.getItem("smc_token"));
+setWorkspaceGetter(getWorkspaceId);
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/context/theme";

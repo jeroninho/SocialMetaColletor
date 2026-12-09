@@ -42,9 +42,9 @@ async function fetchConnectNonce(): Promise<string | null> {
   const token = getToken();
   if (!token) return null;
   try {
-    const res = await fetch("/api/auth/connect-nonce", {
+    const res = await authFetch("/api/auth/connect-nonce", {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { nonce?: string };

@@ -56,21 +56,11 @@ export default function FacebookPage() {
             </div>
           ) : page ? (
             <div className="flex items-start gap-4">
-              {page.profilePictureUrl && (
-                <img src={page.profilePictureUrl} alt={page.name} className="w-16 h-16 rounded-full object-cover" />
-              )}
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold">{page.name}</h2>
-                  {page.category && <span className="text-muted-foreground text-sm">{page.category}</span>}
                   <Badge variant="outline">Facebook</Badge>
                 </div>
-                {page.about && (
-                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl line-clamp-2">{page.about}</p>
-                )}
-                {page.talkingAboutCount !== undefined && (
-                  <p className="text-xs text-muted-foreground mt-1">{fmt(page.talkingAboutCount)} people talking about this</p>
-                )}
               </div>
             </div>
           ) : null}
@@ -80,7 +70,6 @@ export default function FacebookPage() {
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: "Page Fans", value: fmt(page?.fanCount), icon: Users },
           { label: "Followers", value: fmt(page?.followersCount), icon: Users },
           { label: "Total Shares", value: fmt(analytics?.totalShares), icon: Share2 },
           { label: "Avg Engagement", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
@@ -126,9 +115,9 @@ export default function FacebookPage() {
                 : (postsData?.items ?? []).map((p) => (
                     <TableRow key={p.id}>
                       <TableCell className="font-medium max-w-xs truncate text-sm">
-                        {p.message ? p.message.slice(0, 70) + (p.message.length > 70 ? "..." : "") : p.story ?? "—"}
+                        {p.message ? p.message.slice(0, 70) + (p.message.length > 70 ? "..." : "") : "—"}
                       </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">{fmt(p.impressions)}</TableCell>
+                      <TableCell className="text-right text-sm tabular-nums">—</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.likeCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.commentCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.shareCount)}</TableCell>

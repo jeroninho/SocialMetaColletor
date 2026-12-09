@@ -11,4 +11,6 @@ export interface TrendDataPoint {
   youtube: number;
   instagram: number;
   facebook: number;
+  tiktok: number;
+  twitter: number;
 }
