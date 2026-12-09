@@ -9,6 +9,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { useWorkspace } from "@/context/workspace";
 import { useToast } from "@/hooks/use-toast";
 import { getApiUrl, authFetch } from "@/lib/api-url";
 
@@ -60,6 +61,8 @@ interface AlertHistoryItem {
 
 export default function AlertsPage() {
   const { toast } = useToast();
+  const { can } = useWorkspace();
+  const canEdit = can("editor");
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [history, setHistory] = useState<AlertHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -153,13 +156,15 @@ export default function AlertsPage() {
             Configure notificações automáticas sobre engajamento
           </p>
         </div>
-        <Button size="sm" onClick={() => setShowForm(!showForm)} className="rounded-full h-9">
-          <Plus className="w-4 h-4 mr-2" />
-          {showForm ? "Cancelar" : "Novo Alerta"}
-        </Button>
+        {canEdit && (
+          <Button size="sm" onClick={() => setShowForm(!showForm)} className="rounded-full h-9">
+            <Plus className="w-4 h-4 mr-2" />
+            {showForm ? "Cancelar" : "Novo Alerta"}
+          </Button>
+        )}
       </div>
 
-      {showForm && (
+      {canEdit && showForm && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Nova Regra de Alerta</CardTitle>
@@ -296,7 +301,7 @@ export default function AlertsPage() {
                   <TableHead className="text-xs">Condição</TableHead>
                   <TableHead className="text-xs">Canal</TableHead>
                   <TableHead className="text-xs">Status</TableHead>
-                  <TableHead className="text-xs text-right pr-6">Ações</TableHead>
+                  {canEdit && <TableHead className="text-xs text-right pr-6">Ações</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -316,7 +321,7 @@ export default function AlertsPage() {
                         {rule.enabled ? "Ativo" : "Pausado"}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right pr-6">
+                    {canEdit && <TableCell className="text-right pr-6">
                       <div className="flex items-center justify-end gap-1">
                         <button onClick={() => handleToggle(rule.id)} className="p-1.5 rounded-md hover:bg-muted">
                           {rule.enabled
@@ -327,7 +332,7 @@ export default function AlertsPage() {
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </button>
                       </div>
-                    </TableCell>
+                    </TableCell>}
                   </TableRow>
                 ))}
               </TableBody>

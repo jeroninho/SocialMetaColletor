@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Heart, MessageCircle, Share2, TrendingUp, Play } from "lucide-react";
 import {
@@ -15,7 +16,7 @@ function fmt(n?: number) {
   return n.toLocaleString();
 }
 
-export default function TikTokPage() {
+function TikTokContent() {
   const [profile, setProfile] = useState<any>(null);
   const [videos, setVideos] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
@@ -24,9 +25,9 @@ export default function TikTokPage() {
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      authFetch(`${base}tiktok/profile`).then((r) => r.json()),
-      authFetch(`${base}tiktok/videos?limit=20`).then((r) => r.json()),
-      authFetch(`${base}tiktok/analytics`).then((r) => r.json()),
+      authFetch(`${base}tiktok/profile`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}tiktok/videos?limit=20`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}tiktok/analytics`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([p, v, a]) => {
       setProfile(p);
       setVideos(v);
@@ -115,5 +116,13 @@ export default function TikTokPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function TikTokPage() {
+  return (
+    <PlatformGate platform="tiktok">
+      <TikTokContent />
+    </PlatformGate>
   );
 }

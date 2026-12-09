@@ -2,9 +2,12 @@ import React from "react";
 import {
   useGetDashboardSummary,
   getGetDashboardSummaryQueryKey,
+  useGetEngagementTrends,
+  getGetEngagementTrendsQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Users, Eye, Heart, Activity, TrendingUp, TrendingDown } from "lucide-react";
+import { Users, Eye, Heart, Activity } from "lucide-react";
+import { ConnectPlatform, METRIC_PLATFORMS } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   PieChart,
@@ -40,28 +43,24 @@ const statConfig = [
     title: "Total de Seguidores",
     icon: Users,
     desc: "Em todas as plataformas",
-    trend: +12.4,
   },
   {
     key: "totalViews",
     title: "Total de Visualizações",
     icon: Eye,
     desc: "Views acumulados",
-    trend: +8.1,
   },
   {
     key: "totalEngagements",
     title: "Total de Engajamentos",
     icon: Heart,
     desc: "Curtidas, comentários e shares",
-    trend: -2.3,
   },
   {
     key: "averageEngagementRate",
     title: "Taxa Média de Engajamento",
     icon: Activity,
     desc: "Performance agregada",
-    trend: +1.7,
     isRate: true,
   },
 ];
@@ -84,23 +83,16 @@ function StatCardSkeleton() {
   );
 }
 
-function TrendBadge({ value }: { value: number }) {
-  const up = value >= 0;
-  const Icon = up ? TrendingUp : TrendingDown;
-  return (
-    <span className="flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-      <Icon className="w-3 h-3" />
-      {Math.abs(value).toFixed(1)}%
-    </span>
-  );
-}
-
 export default function Dashboard() {
   const { theme } = useTheme();
   const dark = theme === "dark";
 
   const { data: summary, isLoading } = useGetDashboardSummary({
     query: { queryKey: getGetDashboardSummaryQueryKey() },
+  });
+
+  const { data: trends } = useGetEngagementTrends({
+    query: { queryKey: getGetEngagementTrendsQueryKey() },
   });
 
   const tooltipStyle = getTooltipStyle(dark);
@@ -124,6 +116,24 @@ export default function Dashboard() {
     );
   }
 
+  const connectedPlatforms = summary.platformBreakdown.filter((p) => p.connected);
+
+  // Nothing connected: only the connect buttons, never zeros or charts.
+  if (connectedPlatforms.length === 0) {
+    return (
+      <div className="space-y-4 animate-in fade-in duration-300" data-testid="dashboard-empty">
+        <div>
+          <h2 className="text-lg font-semibold">Conecte uma rede para começar</h2>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {METRIC_PLATFORMS.map((p) => (
+            <ConnectPlatform key={p} platform={p} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   // Platforms without metrics (not connected / provider failed) are left out of the charts.
   const withMetrics = summary.platformBreakdown.flatMap((p) => (p.metrics ? [{ ...p, metrics: p.metrics }] : []));
 
@@ -139,11 +149,14 @@ export default function Dashboard() {
     raw: p.platform,
   }));
 
-  const trendData = [
-    { mes: "Nov", engaj: 38200 },
-    { mes: "Dez", engaj: 44100 },
-    { mes: "Jan", engaj: 57400 },
-  ];
+  const connectedKeys = new Set(connectedPlatforms.map((p) => p.platform));
+  const trendData = (trends?.dataPoints ?? []).map((d) => ({
+    date: d.date,
+    engaj: (Object.entries(d) as [string, string | number][]).reduce(
+      (sum, [k, v]) => (connectedKeys.has(k) && typeof v === "number" ? sum + v : sum),
+      0,
+    ),
+  }));
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -175,7 +188,6 @@ export default function Dashboard() {
 
                 <div className="flex items-center justify-between mt-2">
                   <p className="text-[12px] text-muted-foreground">{cfg.desc}</p>
-                  <TrendBadge value={cfg.trend} />
                 </div>
               </CardContent>
             </Card>
@@ -292,6 +304,7 @@ export default function Dashboard() {
         </Card>
       </div>
 
+      {trendData.length > 0 && (
       <Card>
         <CardHeader className="pb-1 pt-5">
           <CardTitle
@@ -300,14 +313,14 @@ export default function Dashboard() {
           >
             Tendência de Engajamento
           </CardTitle>
-          <p className="text-xs text-muted-foreground">Últimos 3 meses</p>
+          <p className="text-xs text-muted-foreground">Últimos 90 dias, dados coletados</p>
         </CardHeader>
         <CardContent className="pb-5">
           <div className="chart-scroll-mobile">
             <ResponsiveContainer width="100%" height={140}>
               <LineChart data={trendData} margin={{ top: 4, right: 16, left: -8, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                <XAxis dataKey="mes" tick={axisStyle.tick} axisLine={false} tickLine={false} />
+                <XAxis dataKey="date" tick={axisStyle.tick} axisLine={false} tickLine={false} />
                 <YAxis tick={axisStyle.tick} axisLine={false} tickLine={false} tickFormatter={(v) => fmt(v)} />
                 <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => [fmt(v), "Engajamento"]} />
                 <Line
@@ -323,6 +336,7 @@ export default function Dashboard() {
           </div>
         </CardContent>
       </Card>
+      )}
 
       <div>
         <p
@@ -332,7 +346,7 @@ export default function Dashboard() {
           Visão por Plataforma
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {summary.platformBreakdown.map((platform) => {
+          {connectedPlatforms.map((platform) => {
             return (
               <Card key={platform.platform}>
                 <CardContent className="pt-5 pb-5">

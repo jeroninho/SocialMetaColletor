@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Heart, MessageCircle, Repeat, TrendingUp, Bookmark } from "lucide-react";
 import {
@@ -15,7 +16,7 @@ function fmt(n?: number) {
   return n.toLocaleString();
 }
 
-export default function TwitterPage() {
+function TwitterContent() {
   const [profile, setProfile] = useState<any>(null);
   const [tweets, setTweets] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
@@ -24,9 +25,9 @@ export default function TwitterPage() {
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      authFetch(`${base}twitter/profile`).then((r) => r.json()),
-      authFetch(`${base}twitter/tweets?limit=20`).then((r) => r.json()),
-      authFetch(`${base}twitter/analytics`).then((r) => r.json()),
+      authFetch(`${base}twitter/profile`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}twitter/tweets?limit=20`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}twitter/analytics`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([p, t, a]) => {
       setProfile(p);
       setTweets(t);
@@ -117,5 +118,13 @@ export default function TwitterPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function TwitterPage() {
+  return (
+    <PlatformGate platform="twitter">
+      <TwitterContent />
+    </PlatformGate>
   );
 }

@@ -9,8 +9,9 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, ThumbsUp, MessageCircle, Share2, TrendingUp, Eye } from "lucide-react";
+import { Users, ThumbsUp, MessageCircle, Share2, TrendingUp } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -27,7 +28,7 @@ function fmt(n?: number) {
   return n.toLocaleString();
 }
 
-export default function FacebookPage() {
+function FacebookContent() {
   const { data: page, isLoading: loadingPage } = useGetFacebookPage({
     query: { queryKey: getGetFacebookPageQueryKey() },
   });
@@ -96,7 +97,6 @@ export default function FacebookPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Message</TableHead>
-                <TableHead className="text-right"><Eye className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><ThumbsUp className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><MessageCircle className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><Share2 className="w-3.5 h-3.5 inline" /></TableHead>
@@ -107,7 +107,7 @@ export default function FacebookPage() {
               {isLoading
                 ? Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i}>
-                      {Array.from({ length: 6 }).map((_, j) => (
+                      {Array.from({ length: 5 }).map((_, j) => (
                         <TableCell key={j}><Skeleton className="h-4 w-full" /></TableCell>
                       ))}
                     </TableRow>
@@ -117,7 +117,6 @@ export default function FacebookPage() {
                       <TableCell className="font-medium max-w-xs truncate text-sm">
                         {p.message ? p.message.slice(0, 70) + (p.message.length > 70 ? "..." : "") : "—"}
                       </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">—</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.likeCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.commentCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.shareCount)}</TableCell>
@@ -131,5 +130,13 @@ export default function FacebookPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function FacebookPage() {
+  return (
+    <PlatformGate platform="facebook">
+      <FacebookContent />
+    </PlatformGate>
   );
 }

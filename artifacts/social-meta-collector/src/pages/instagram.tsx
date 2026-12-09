@@ -9,8 +9,9 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, Image, ThumbsUp, MessageCircle, TrendingUp, Eye } from "lucide-react";
+import { Users, Image, ThumbsUp, MessageCircle, TrendingUp } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -27,13 +28,7 @@ function fmt(n?: number) {
   return n.toLocaleString();
 }
 
-const mediaTypeColors: Record<string, string> = {
-  IMAGE: "bg-blue-100 text-blue-700",
-  VIDEO: "bg-purple-100 text-purple-700",
-  CAROUSEL_ALBUM: "bg-pink-100 text-pink-700",
-};
-
-export default function InstagramPage() {
+function InstagramContent() {
   const { data: profile, isLoading: loadingProfile } = useGetInstagramProfile({
     query: { queryKey: getGetInstagramProfileQueryKey() },
   });
@@ -102,8 +97,6 @@ export default function InstagramPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Caption</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead className="text-right"><Eye className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><ThumbsUp className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><MessageCircle className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right">Posted</TableHead>
@@ -113,7 +106,7 @@ export default function InstagramPage() {
               {isLoading
                 ? Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i}>
-                      {Array.from({ length: 6 }).map((_, j) => (
+                      {Array.from({ length: 4 }).map((_, j) => (
                         <TableCell key={j}><Skeleton className="h-4 w-full" /></TableCell>
                       ))}
                     </TableRow>
@@ -123,10 +116,6 @@ export default function InstagramPage() {
                       <TableCell className="font-medium max-w-xs truncate text-sm">
                         {m.caption ? m.caption.slice(0, 70) + (m.caption.length > 70 ? "..." : "") : "—"}
                       </TableCell>
-                      <TableCell>
-                        <span className="text-xs text-muted-foreground">—</span>
-                      </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">—</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(m.likeCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(m.commentsCount)}</TableCell>
                       <TableCell className="text-right text-sm text-muted-foreground">
@@ -139,5 +128,13 @@ export default function InstagramPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function InstagramPage() {
+  return (
+    <PlatformGate platform="instagram">
+      <InstagramContent />
+    </PlatformGate>
   );
 }

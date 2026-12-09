@@ -8,6 +8,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useWorkspace } from "@/context/workspace";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -86,6 +87,7 @@ function ChartTabBtn({
 export default function Reports() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { can } = useWorkspace();
   const [chartTab, setChartTab] = useState<ChartTab>("line");
   const { theme } = useTheme();
   const dark = theme === "dark";
@@ -208,10 +210,12 @@ export default function Reports() {
             <FileText className="w-4 h-4 mr-2" />
             PDF
           </Button>
-          <Button size="sm" onClick={handleSync} disabled={sync.isPending} className="rounded-full h-9">
-            <RefreshCw className={`w-4 h-4 mr-2 ${sync.isPending ? "animate-spin" : ""}`} />
-            {sync.isPending ? "Syncing..." : "Sync Now"}
-          </Button>
+          {can("editor") && (
+            <Button size="sm" onClick={handleSync} disabled={sync.isPending} className="rounded-full h-9">
+              <RefreshCw className={`w-4 h-4 mr-2 ${sync.isPending ? "animate-spin" : ""}`} />
+              {sync.isPending ? "Syncing..." : "Sync Now"}
+            </Button>
+          )}
         </div>
       </div>
 

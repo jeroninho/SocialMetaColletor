@@ -29,7 +29,8 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { OAuthCredentialsSetup } from "@/components/oauth-credentials-setup";
-import { getToken } from "@/context/auth";
+import { useWorkspace } from "@/context/workspace";
+import { startConnect } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 import {
   Tooltip,
@@ -37,22 +38,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-
-async function fetchConnectNonce(): Promise<string | null> {
-  const token = getToken();
-  if (!token) return null;
-  try {
-    const res = await authFetch("/api/auth/connect-nonce", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { nonce?: string };
-    return data.nonce ?? null;
-  } catch {
-    return null;
-  }
-}
 
 type ConnectablePlatform =
   | "youtube"
@@ -181,6 +166,8 @@ interface CardPlatformProps {
 function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { can } = useWorkspace();
+  const canEdit = can("editor");
   const [busy, setBusy] = useState<"connect" | "disconnect" | null>(null);
 
   const connected = !!status?.connected;
@@ -190,8 +177,8 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
 
   const handleConnect = async () => {
     setBusy("connect");
-    const nonce = await fetchConnectNonce();
-    if (!nonce) {
+    const started = await startConnect(def.key);
+    if (!started) {
       toast({
         title: "Erro",
         description: "Não foi possível iniciar a conexão. Verifique se você está autenticado.",
@@ -200,7 +187,6 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
       setBusy(null);
       return;
     }
-    window.location.href = `/api/auth/${def.key}/connect?nonce=${encodeURIComponent(nonce)}`;
   };
 
   const handleDisconnect = async () => {
@@ -269,7 +255,7 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
       )}
 
       {/* Settings icon top-right when connected */}
-      {validConnection && (
+      {validConnection && canEdit && (
         <button
           type="button"
           onClick={handleDisconnect}
@@ -338,7 +324,7 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
       </div>
 
       {/* Action button */}
-      {!validConnection && (
+      {!validConnection && canEdit && (
         <Button
           size="sm"
           className="mt-3 w-full font-semibold"
@@ -413,6 +399,7 @@ function ComingSoonCard({ def }: { def: ComingSoonDef }) {
 }
 
 export default function Connections() {
+  const { can } = useWorkspace();
   const queryClient = useQueryClient();
   const { data: authStatus, isLoading } = useGetAuthStatus({
     query: { queryKey: getGetAuthStatusQueryKey() },
@@ -506,6 +493,7 @@ export default function Connections() {
         ))}
       </div>
 
+      {can("editor") && (
       <div className="pt-4 border-t border-border/60">
         <button
           type="button"
@@ -526,6 +514,7 @@ export default function Connections() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
 import { useTheme } from "@/context/theme";
 import { PLATFORM_COLORS, CHART_PALETTE, getTooltipStyle, getAxisStyle, getGridStyle } from "@/lib/chart-theme";
 import { getApiUrl, authFetch } from "@/lib/api-url";
+import { ConnectPlatform, METRIC_PLATFORMS, useConnections } from "@/components/connect-platform";
 
 function fmt(n?: number) {
   if (n === undefined || n === null) return "—";
@@ -18,18 +19,42 @@ function fmt(n?: number) {
   return n.toLocaleString();
 }
 
-const ALL_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
+function isoDay(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
 
 export default function ComparatorPage() {
+  const { isLoading, isConnected } = useConnections();
+  const connected = METRIC_PLATFORMS.filter((p) => isConnected(p));
+
+  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
+
+  if (connected.length === 0) {
+    return (
+      <div className="space-y-4 animate-in fade-in duration-300" data-testid="comparator-empty">
+        <h2 className="text-lg font-semibold">Comparador de Campanhas</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {METRIC_PLATFORMS.map((p) => (
+            <ConnectPlatform key={p} platform={p} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return <ComparatorContent connected={[...connected]} />;
+}
+
+function ComparatorContent({ connected }: { connected: string[] }) {
   const { theme } = useTheme();
   const dark = theme === "dark";
   const tooltipStyle = getTooltipStyle(dark);
   const axisStyle = getAxisStyle(dark);
   const gridColor = getGridStyle(dark);
 
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(["youtube", "instagram"]);
-  const [startDate, setStartDate] = useState("2025-01-01");
-  const [endDate, setEndDate] = useState("2025-01-31");
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(connected);
+  const [startDate, setStartDate] = useState(() => isoDay(new Date(Date.now() - 30 * 86400_000)));
+  const [endDate, setEndDate] = useState(() => isoDay(new Date()));
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
@@ -49,7 +74,7 @@ export default function ComparatorPage() {
       endDate,
     });
     authFetch(`${base}comparator?${params}`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : null))
       .then(setData)
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -87,7 +112,7 @@ export default function ComparatorPage() {
           <div>
             <p className="text-xs font-medium text-muted-foreground mb-2">Plataformas</p>
             <div className="flex flex-wrap gap-2">
-              {ALL_PLATFORMS.map((p) => (
+              {connected.map((p) => (
                 <button
                   key={p}
                   onClick={() => togglePlatform(p)}

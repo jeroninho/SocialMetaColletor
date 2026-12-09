@@ -6,6 +6,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useWorkspace } from "@/context/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -246,6 +247,7 @@ export default function FetchPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { can } = useWorkspace();
 
   const fetchMutation = useFetchMetadataFromUrl();
 
@@ -311,6 +313,7 @@ export default function FetchPage() {
           </div>
 
           {/* Input + button */}
+          {can("editor") && (
           <div className="flex gap-3">
             <div className="relative flex-1">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -337,6 +340,7 @@ export default function FetchPage() {
               )}
             </Button>
           </div>
+          )}
         </div>
       </div>
 

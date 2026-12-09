@@ -35,7 +35,18 @@ import VideosPage from "@/pages/knowledge/videos";
 import GuidePage from "@/pages/knowledge/guide";
 import GlossaryPage from "@/pages/knowledge/glossary";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Do not retry client errors (404 not_connected, 403, ...): they will not change.
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number } | null)?.status;
+        if (typeof status === "number" && status >= 400 && status < 500) return false;
+        return failureCount < 3;
+      },
+    },
+  },
+});
 
 function Router() {
   return (

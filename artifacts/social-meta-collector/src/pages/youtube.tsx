@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Video, ThumbsUp, MessageCircle, TrendingUp, Clock, MousePointerClick, UserPlus, UserMinus, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import {
@@ -27,7 +28,7 @@ function fmt(n?: number) {
   return n.toLocaleString();
 }
 
-export default function YouTubePage() {
+function YouTubeContent() {
   const { data: channel, isLoading: loadingChannel } = useGetYoutubeChannel({
     query: { queryKey: getGetYoutubeChannelQueryKey() },
   });
@@ -183,5 +184,13 @@ export default function YouTubePage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function YouTubePage() {
+  return (
+    <PlatformGate platform="youtube">
+      <YouTubeContent />
+    </PlatformGate>
   );
 }
