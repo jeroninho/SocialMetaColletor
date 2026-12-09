@@ -82,7 +82,7 @@ export async function isLiveDbAvailable(): Promise<boolean> {
     connectivityOk = false;
     return false;
   }
-  const probe = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 2000, max: 1 });
+  const probe = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 10000, max: 1 });
   try {
     await probe.query("SELECT 1");
     connectivityOk = true;

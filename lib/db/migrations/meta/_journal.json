@@ -15,6 +15,13 @@
       "when": 1796837900000,
       "tag": "0001_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796845220229,
+      "tag": "0002_metadata_nullable_metrics",
+      "breakpoints": true
     }
   ]
 }
