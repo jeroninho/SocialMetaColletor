@@ -1,5 +1,7 @@
 import request from "supertest";
 import type { Express } from "express";
+import type { WorkspaceRole } from "@workspace/db";
+import { registerMembership } from "./memberships.js";
 import { signToken, type JwtPayload } from "../../src/utils/jwt.js";
 
 export function bearerForUser(payload: Partial<JwtPayload> & { sub: string }): string {
@@ -13,9 +15,8 @@ export function bearerForUser(payload: Partial<JwtPayload> & { sub: string }): s
 }
 
 /**
- * Platform, dashboard, comparator, scheduler and metadata routes sit behind
- * adminMiddleware (routes/index.ts). A JWT carrying role=admin passes without
- * a DB lookup, so tests do not need to mock the users table.
+ * Global admin JWT. Only /oauth-credentials (and, until Task 5, connect-nonce)
+ * still require it. A role=admin JWT passes without a DB lookup.
  */
 export function bearerForAdmin(overrides: Partial<JwtPayload> = {}): string {
   return bearerForUser({
@@ -27,9 +28,27 @@ export function bearerForAdmin(overrides: Partial<JwtPayload> = {}): string {
   });
 }
 
-/** A supertest agent that sends an admin Authorization header on every request. */
+/** Admin agent, only for /oauth-credentials. Data routes use asMember. */
 export function asAdmin(app: Express) {
   return request.agent(app).set("Authorization", bearerForAdmin());
+}
+
+/**
+ * Agent acting as a workspace member: registers the fake membership (consumed
+ * by the mocked getMembershipRole) and sends Authorization + X-Workspace-Id.
+ */
+export function asMember(
+  app: Express,
+  opts: { role?: WorkspaceRole; workspaceId?: string; userId?: string } = {},
+) {
+  const role = opts.role ?? "editor";
+  const workspaceId = opts.workspaceId ?? "ws-test-1";
+  const userId = opts.userId ?? "user-1";
+  registerMembership(userId, workspaceId, role);
+  return request
+    .agent(app)
+    .set("Authorization", bearerForUser({ sub: userId }))
+    .set("X-Workspace-Id", workspaceId);
 }
 
 /**

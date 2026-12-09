@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin } from "../utils/auth-headers.js";
+import { asMember } from "../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../utils/db-chain.js";
 import { installFetchMock } from "../../src/test/fetchMock.js";
@@ -37,9 +37,9 @@ describe("E2E: dashboard summary + recent metadata + trends", () => {
   it("an unauthenticated visitor still gets all 3 dashboard endpoints OK", async () => {
     const installed = installFetchMock({ routes: [] });
 
-    const summary = await asAdmin(app).get("/api/dashboard/summary");
-    const trends = await asAdmin(app).get("/api/dashboard/engagement-trends");
-    const recent = await asAdmin(app).get("/api/dashboard/recent-metadata");
+    const summary = await asMember(app).get("/api/dashboard/summary");
+    const trends = await asMember(app).get("/api/dashboard/engagement-trends");
+    const recent = await asMember(app).get("/api/dashboard/recent-metadata");
 
     installed.restore();
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin } from "../../utils/auth-headers.js";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { insertChain, chainOf } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -63,7 +63,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -86,7 +86,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -110,7 +110,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -130,7 +130,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -156,7 +156,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -179,7 +179,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(413);

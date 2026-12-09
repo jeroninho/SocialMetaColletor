@@ -15,7 +15,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin, connectNonce } from "../../../utils/auth-headers.js";
+import { asMember, connectNonce } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
 import { decryptToken } from "../../../../src/utils/crypto.js";
@@ -217,7 +217,7 @@ describe.skipIf(!liveAvailable)("OAuth disconnect — live Postgres", () => {
       { platform: "instagram", accountName: "IG", accessToken: "ct-ig" },
     ]);
 
-    const res = await asAdmin(app).post("/api/auth/youtube/disconnect").send({});
+    const res = await asMember(app).post("/api/auth/youtube/disconnect").send({});
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ success: true });
 
@@ -228,7 +228,7 @@ describe.skipIf(!liveAvailable)("OAuth disconnect — live Postgres", () => {
   it("is a no-op when the platform has no rows", async () => {
     // `instagram` is a valid platform per DisconnectPlatformParams; with no
     // matching row the route still succeeds (delete affects zero rows).
-    const res = await asAdmin(app).post("/api/auth/instagram/disconnect").send({});
+    const res = await asMember(app).post("/api/auth/instagram/disconnect").send({});
     expect(res.status).toBe(200);
     const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
     expect(countRes.rows[0]!.count).toBe("0");

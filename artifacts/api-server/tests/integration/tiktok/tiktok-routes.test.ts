@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin } from "../../utils/auth-headers.js";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -34,7 +34,7 @@ afterAll(() => vi.restoreAllMocks());
 
 describe("GET /api/tiktok/profile", () => {
   it("returns the default profile when no token is connected", async () => {
-    const res = await asAdmin(app).get("/api/tiktok/profile");
+    const res = await asMember(app).get("/api/tiktok/profile");
     expect(res.status).toBe(200);
     expect(res.body.uniqueId).toBe("techdevstudio");
     expect(res.body).toHaveProperty("followerCount");
@@ -42,7 +42,7 @@ describe("GET /api/tiktok/profile", () => {
 
   it("uses the stored account name when a token row exists", async () => {
     tokenStore.rows = [makeToken({ platform: "tiktok", accountName: "ttuser" })];
-    const res = await asAdmin(app).get("/api/tiktok/profile");
+    const res = await asMember(app).get("/api/tiktok/profile");
     expect(res.status).toBe(200);
     expect(res.body.uniqueId).toBe("ttuser");
   });
@@ -50,7 +50,7 @@ describe("GET /api/tiktok/profile", () => {
 
 describe("GET /api/tiktok/videos", () => {
   it("returns the default video listing", async () => {
-    const res = await asAdmin(app).get("/api/tiktok/videos");
+    const res = await asMember(app).get("/api/tiktok/videos");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.items)).toBe(true);
     expect(res.body.items.length).toBeGreaterThan(0);
@@ -59,7 +59,7 @@ describe("GET /api/tiktok/videos", () => {
   });
 
   it("respects limit and offset query params", async () => {
-    const res = await asAdmin(app).get("/api/tiktok/videos?limit=2&offset=1");
+    const res = await asMember(app).get("/api/tiktok/videos?limit=2&offset=1");
     expect(res.status).toBe(200);
     expect(res.body.items.length).toBe(2);
     expect(res.body.limit).toBe(2);
@@ -69,7 +69,7 @@ describe("GET /api/tiktok/videos", () => {
 
 describe("GET /api/tiktok/analytics", () => {
   it("returns analyticsReason=not_connected when no token row exists", async () => {
-    const res = await asAdmin(app).get("/api/tiktok/analytics");
+    const res = await asMember(app).get("/api/tiktok/analytics");
     expect(res.status).toBe(200);
     expect(res.body.platform).toBe("tiktok");
     expect(res.body.analyticsAvailable).toBe(false);
@@ -80,7 +80,7 @@ describe("GET /api/tiktok/analytics", () => {
     tokenStore.rows = [
       makeToken({ platform: "tiktok", connected: false, scope: "video.list" }),
     ];
-    const res = await asAdmin(app).get("/api/tiktok/analytics");
+    const res = await asMember(app).get("/api/tiktok/analytics");
     expect(res.status).toBe(200);
     expect(res.body.analyticsAvailable).toBe(false);
     expect(res.body.analyticsReason).toBe("not_connected");
@@ -144,7 +144,7 @@ describe("GET /api/tiktok/analytics", () => {
       ],
     });
 
-    const res = await asAdmin(app).get("/api/tiktok/analytics");
+    const res = await asMember(app).get("/api/tiktok/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -169,7 +169,7 @@ describe("GET /api/tiktok/analytics", () => {
       ],
     });
 
-    const res = await asAdmin(app).get("/api/tiktok/analytics");
+    const res = await asMember(app).get("/api/tiktok/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -205,7 +205,7 @@ describe("GET /api/tiktok/analytics", () => {
       ],
     });
 
-    const res = await asAdmin(app).get("/api/tiktok/analytics");
+    const res = await asMember(app).get("/api/tiktok/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);

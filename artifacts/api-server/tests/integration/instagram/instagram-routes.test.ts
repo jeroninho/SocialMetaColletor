@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin } from "../../utils/auth-headers.js";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -34,7 +34,7 @@ afterAll(() => vi.restoreAllMocks());
 
 describe("GET /api/instagram/profile", () => {
   it("returns the default profile when no token is connected", async () => {
-    const res = await asAdmin(app).get("/api/instagram/profile");
+    const res = await asMember(app).get("/api/instagram/profile");
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("techdevstudio");
     expect(res.body).toHaveProperty("followersCount");
@@ -42,7 +42,7 @@ describe("GET /api/instagram/profile", () => {
 
   it("uses the stored account name when a token row exists", async () => {
     tokenStore.rows = [makeToken({ platform: "instagram", accountName: "myhandle" })];
-    const res = await asAdmin(app).get("/api/instagram/profile");
+    const res = await asMember(app).get("/api/instagram/profile");
     expect(res.status).toBe(200);
     expect(res.body.username).toBe("myhandle");
   });
@@ -50,7 +50,7 @@ describe("GET /api/instagram/profile", () => {
 
 describe("GET /api/instagram/media", () => {
   it("returns the default media listing", async () => {
-    const res = await asAdmin(app).get("/api/instagram/media");
+    const res = await asMember(app).get("/api/instagram/media");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.items)).toBe(true);
     expect(res.body.items.length).toBeGreaterThan(0);
@@ -59,7 +59,7 @@ describe("GET /api/instagram/media", () => {
   });
 
   it("respects limit and offset query params", async () => {
-    const res = await asAdmin(app).get("/api/instagram/media?limit=2&offset=1");
+    const res = await asMember(app).get("/api/instagram/media?limit=2&offset=1");
     expect(res.status).toBe(200);
     expect(res.body.items.length).toBe(2);
     expect(res.body.limit).toBe(2);
@@ -67,7 +67,7 @@ describe("GET /api/instagram/media", () => {
   });
 
   it("falls back to defaults when query params are malformed", async () => {
-    const res = await asAdmin(app).get("/api/instagram/media?limit=abc");
+    const res = await asMember(app).get("/api/instagram/media?limit=abc");
     expect(res.status).toBe(200);
     expect(res.body.limit).toBe(20);
   });
@@ -75,7 +75,7 @@ describe("GET /api/instagram/media", () => {
 
 describe("GET /api/instagram/analytics", () => {
   it("returns analyticsReason=not_connected when no token row exists", async () => {
-    const res = await asAdmin(app).get("/api/instagram/analytics");
+    const res = await asMember(app).get("/api/instagram/analytics");
     expect(res.status).toBe(200);
     expect(res.body.platform).toBe("instagram");
     expect(res.body.analyticsAvailable).toBe(false);
@@ -86,7 +86,7 @@ describe("GET /api/instagram/analytics", () => {
     tokenStore.rows = [
       makeToken({ platform: "instagram", connected: false, scope: "user_media" }),
     ];
-    const res = await asAdmin(app).get("/api/instagram/analytics");
+    const res = await asMember(app).get("/api/instagram/analytics");
     expect(res.status).toBe(200);
     expect(res.body.analyticsAvailable).toBe(false);
     expect(res.body.analyticsReason).toBe("not_connected");
@@ -121,7 +121,7 @@ describe("GET /api/instagram/analytics", () => {
       ],
     });
 
-    const res = await asAdmin(app).get("/api/instagram/analytics");
+    const res = await asMember(app).get("/api/instagram/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -145,7 +145,7 @@ describe("GET /api/instagram/analytics", () => {
       ],
     });
 
-    const res = await asAdmin(app).get("/api/instagram/analytics");
+    const res = await asMember(app).get("/api/instagram/analytics");
     installed.restore();
 
     expect(res.status).toBe(200);

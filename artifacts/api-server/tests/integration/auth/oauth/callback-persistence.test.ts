@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin, connectNonce } from "../../../utils/auth-headers.js";
+import { asMember, connectNonce } from "../../../utils/auth-headers.js";
 import type { Express } from "express";
 import { decryptToken } from "../../../../src/utils/crypto.js";
 import { installFetchMock } from "../../../../src/test/fetchMock.js";

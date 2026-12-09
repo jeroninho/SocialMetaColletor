@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin } from "../../utils/auth-headers.js";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
 
@@ -26,7 +26,7 @@ afterAll(() => vi.restoreAllMocks());
 
 describe("GET /api/dashboard/engagement-trends", () => {
   it("returns a non-empty 90-day trend dataset", async () => {
-    const res = await asAdmin(app).get("/api/dashboard/engagement-trends");
+    const res = await asMember(app).get("/api/dashboard/engagement-trends");
     expect(res.status).toBe(200);
     expect(res.body.period).toBe("last-90-days");
     expect(Array.isArray(res.body.dataPoints)).toBe(true);
@@ -42,7 +42,7 @@ describe("GET /api/dashboard/engagement-trends", () => {
 
 describe("GET /api/dashboard/recent-metadata", () => {
   it("returns mock entries when the metadata table is empty", async () => {
-    const res = await asAdmin(app).get("/api/dashboard/recent-metadata?limit=5");
+    const res = await asMember(app).get("/api/dashboard/recent-metadata?limit=5");
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.items)).toBe(true);
     expect(res.body.items.length).toBeGreaterThan(0);
@@ -51,7 +51,7 @@ describe("GET /api/dashboard/recent-metadata", () => {
   });
 
   it("defaults limit when not provided", async () => {
-    const res = await asAdmin(app).get("/api/dashboard/recent-metadata");
+    const res = await asMember(app).get("/api/dashboard/recent-metadata");
     expect(res.status).toBe(200);
     expect(res.body.items.length).toBeGreaterThan(0);
   });

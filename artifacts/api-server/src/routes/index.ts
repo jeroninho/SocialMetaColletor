@@ -15,7 +15,8 @@ import schedulerRouter from "./scheduler";
 import fetchMetadataRouter from "./fetch-metadata";
 import webhooksRouter from "./webhooks";
 import oauthCredentialsRouter from "./oauth-credentials";
-import { optionalAuth, authMiddleware, adminMiddleware } from "../middleware/auth.js";
+import { optionalAuth, authMiddleware } from "../middleware/auth.js";
+import { workspaceContext } from "../middleware/workspace.js";
 
 const router: IRouter = Router();
 
@@ -30,7 +31,12 @@ router.use(optionalAuth);
 router.use(authRouter);
 router.use(usersRouter);
 
-router.use(adminMiddleware);
+// oauth-credentials is admin-only (per-route adminMiddleware), outside workspace scope
+router.use(oauthCredentialsRouter);
+
+// Task 3: mount workspace and invite routers here (before workspaceContext)
+
+router.use(workspaceContext);
 
 router.use(youtubeRouter);
 router.use(instagramRouter);
@@ -42,7 +48,6 @@ router.use(comparatorRouter);
 router.use(alertsRouter);
 router.use(schedulerRouter);
 router.use(fetchMetadataRouter);
-router.use(oauthCredentialsRouter);
 
 export { optionalAuth };
 export default router;

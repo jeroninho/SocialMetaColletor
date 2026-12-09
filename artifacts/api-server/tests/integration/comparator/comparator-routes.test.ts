@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { chainOf } from "../../utils/db-chain.js";
-import { bearerForAdmin, bearerForUser } from "../../utils/auth-headers.js";
+import { asMember, bearerForUser } from "../../utils/auth-headers.js";
+import { registerMembership } from "../../utils/memberships.js";
 
 vi.mock("@workspace/db", async () => {
   const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
@@ -16,7 +17,9 @@ vi.mock("@workspace/db", async () => {
 });
 
 let app: Express;
-const auth = bearerForAdmin();
+const auth = bearerForUser({ sub: "user-1" });
+
+beforeEach(() => registerMembership("user-1", "ws-test-1", "editor"));
 
 beforeAll(async () => {
   const { buildTestApp } = await import("../../utils/test-app.js");
@@ -39,12 +42,26 @@ describe("GET /api/comparator (auth)", () => {
     expect(res.status).toBe(401);
   });
 
-  it("returns 403 for an authenticated user without the admin role", async () => {
+  it("returns 404 workspace_not_found for a non-member", async () => {
+    const res = await request(app)
+      .get("/api/comparator?platforms=youtube")
+      .set("Authorization", bearerForUser({ sub: "stranger" }))
+      .set("X-Workspace-Id", "ws-test-1");
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("workspace_not_found");
+  });
+
+  it("returns 400 workspace_required without the X-Workspace-Id header", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube")
       .set("Authorization", bearerForUser({ sub: "user-1" }));
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe("forbidden");
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("workspace_required");
+  });
+
+  it("lets a viewer read with 200", async () => {
+    const res = await asMember(app, { role: "viewer" }).get("/api/comparator?platforms=youtube");
+    expect(res.status).toBe(200);
   });
 });
 
@@ -52,7 +69,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when the platforms parameter is missing", async () => {
     const res = await request(app)
       .get("/api/comparator")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/platforms parameter is required/);
   });
@@ -60,7 +78,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when the platforms parameter is whitespace only", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=%20%20")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/platforms parameter is required/);
   });
@@ -68,7 +87,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when an unknown platform is requested", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube,myspace")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Invalid platforms: myspace/);
     expect(res.body.error).toMatch(/Valid: youtube, instagram, facebook, tiktok, twitter/);
@@ -77,7 +97,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when startDate is malformed", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube&startDate=2025/01/01&endDate=2025-01-31")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Invalid date format/);
   });
@@ -85,7 +106,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when endDate is malformed", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube&startDate=2025-01-01&endDate=not-a-date")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Invalid date format/);
   });
@@ -93,7 +115,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when startDate is not before endDate", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube&startDate=2025-02-01&endDate=2025-01-31")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/startDate must be before endDate/);
   });
@@ -101,7 +124,8 @@ describe("GET /api/comparator (validation)", () => {
   it("returns 400 when startDate equals endDate", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube&startDate=2025-01-15&endDate=2025-01-15")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/startDate must be before endDate/);
   });
@@ -111,7 +135,8 @@ describe("GET /api/comparator (happy paths)", () => {
   it("returns a comparison entry for a single platform with default dates", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=youtube")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
 
     expect(res.status).toBe(200);
     expect(res.body.availablePlatforms).toEqual([
@@ -146,7 +171,8 @@ describe("GET /api/comparator (happy paths)", () => {
       .get(
         "/api/comparator?platforms=YouTube%20,%20instagram,facebook&startDate=2025-01-01&endDate=2025-01-08",
       )
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
 
     expect(res.status).toBe(200);
     expect(res.body.comparison).toHaveLength(3);
@@ -168,7 +194,8 @@ describe("GET /api/comparator (happy paths)", () => {
   it("caps the number of data points at 12 for long date ranges", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=tiktok&startDate=2025-01-01&endDate=2025-12-31")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
 
     expect(res.status).toBe(200);
     const entry = res.body.comparison[0];
@@ -180,7 +207,8 @@ describe("GET /api/comparator (happy paths)", () => {
   it("returns each requested valid platform individually", async () => {
     const res = await request(app)
       .get("/api/comparator?platforms=tiktok,twitter")
-      .set("Authorization", auth);
+      .set("Authorization", auth)
+      .set("X-Workspace-Id", "ws-test-1");
 
     expect(res.status).toBe(200);
     expect(res.body.comparison).toHaveLength(2);

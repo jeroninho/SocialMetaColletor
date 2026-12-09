@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin, connectNonce } from "../utils/auth-headers.js";
+import { asMember, connectNonce } from "../utils/auth-headers.js";
 import type { Express } from "express";
 
 vi.mock("@workspace/db", async () => {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { asAdmin } from "../../utils/auth-headers.js";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf, insertChain } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -45,13 +45,13 @@ afterAll(() => vi.restoreAllMocks());
 
 describe("POST /api/fetch-metadata", () => {
   it("returns 400 when the URL is missing", async () => {
-    const res = await asAdmin(app).post("/api/fetch-metadata").send({});
+    const res = await asMember(app).post("/api/fetch-metadata").send({});
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("invalid_request");
   });
 
   it("returns 400 unsupported_platform for an unknown URL", async () => {
-    const res = await asAdmin(app)
+    const res = await asMember(app)
       .post("/api/fetch-metadata")
       .send({ url: "https://example.com/post/1" });
     expect(res.status).toBe(400);
@@ -74,7 +74,7 @@ describe("POST /api/fetch-metadata", () => {
       ],
     });
 
-    const res = await asAdmin(app)
+    const res = await asMember(app)
       .post("/api/fetch-metadata")
       .send({ url: "https://www.youtube.com/watch?v=abc123" });
     installed.restore();
@@ -99,7 +99,7 @@ describe("POST /api/fetch-metadata", () => {
       ],
     });
 
-    const res = await asAdmin(app)
+    const res = await asMember(app)
       .post("/api/fetch-metadata")
       .send({ url: "https://www.tiktok.com/@creator/video/123" });
     installed.restore();
@@ -128,7 +128,7 @@ describe("GET /api/fetch-metadata/history", () => {
       tags: null,
     });
 
-    const res = await asAdmin(app).get("/api/fetch-metadata/history?limit=10");
+    const res = await asMember(app).get("/api/fetch-metadata/history?limit=10");
     expect(res.status).toBe(200);
     expect(res.body.limit).toBe(10);
     expect(res.body.offset).toBe(0);

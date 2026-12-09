@@ -41,6 +41,7 @@ beforeEach(() => {
 
 afterAll(() => vi.restoreAllMocks());
 
+// /auth/status keeps per-route adminMiddleware until Task 4 converts it to workspace roles (then switch to asMember).
 describe("Reconnect contract — /api/auth/status drives the connections-page banner", () => {
   it("connected YouTube with the analytics scope returns needsReconnect=false (happy path)", async () => {
     state.rows = [{
