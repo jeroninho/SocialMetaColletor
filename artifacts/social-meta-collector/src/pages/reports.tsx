@@ -8,6 +8,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConnectPlatform, METRIC_PLATFORMS, useConnections } from "@/components/connect-platform";
 import { useWorkspace } from "@/context/workspace";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -84,7 +85,7 @@ function ChartTabBtn({
   );
 }
 
-export default function Reports() {
+function ReportsContent() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { can } = useWorkspace();
@@ -241,6 +242,10 @@ export default function Reports() {
         <CardContent className="pb-5">
           {loadingTrends ? (
             <Skeleton className="h-64 w-full rounded-xl" />
+          ) : chartData.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-12">
+              Nenhum dado coletado ainda. Use "Sync Now" após conectar uma conta.
+            </p>
           ) : (
             <>
               {chartTab === "line" && (
@@ -376,4 +381,22 @@ export default function Reports() {
       </Card>
     </div>
   );
+}
+
+export default function Reports() {
+  const { isLoading, isConnected } = useConnections();
+  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
+  if (!METRIC_PLATFORMS.some((p) => isConnected(p))) {
+    return (
+      <div className="space-y-4 animate-in fade-in duration-300" data-testid="reports-empty">
+        <h2 className="text-lg font-semibold">Reports</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {METRIC_PLATFORMS.map((p) => (
+            <ConnectPlatform key={p} platform={p} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return <ReportsContent />;
 }

@@ -7,6 +7,7 @@ import { Users, Eye, Heart, MessageCircle, Share2, TrendingUp, Play } from "luci
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { ConnectPlatform } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 
 function fmt(n?: number) {
@@ -21,11 +22,15 @@ function TikTokContent() {
   const [videos, setVideos] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [notConnected, setNotConnected] = useState(false);
 
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      authFetch(`${base}tiktok/profile`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}tiktok/profile`).then((r) => {
+        if (r.status === 404) setNotConnected(true);
+        return r.ok ? r.json() : null;
+      }),
       authFetch(`${base}tiktok/videos?limit=20`).then((r) => (r.ok ? r.json() : null)),
       authFetch(`${base}tiktok/analytics`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([p, v, a]) => {
@@ -35,6 +40,8 @@ function TikTokContent() {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, []);
+
+  if (notConnected) return <ConnectPlatform platform="tiktok" />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

@@ -7,6 +7,7 @@ import { Users, Eye, Heart, MessageCircle, Repeat, TrendingUp, Bookmark } from "
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { ConnectPlatform } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 
 function fmt(n?: number) {
@@ -21,11 +22,15 @@ function TwitterContent() {
   const [tweets, setTweets] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [notConnected, setNotConnected] = useState(false);
 
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      authFetch(`${base}twitter/profile`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}twitter/profile`).then((r) => {
+        if (r.status === 404) setNotConnected(true);
+        return r.ok ? r.json() : null;
+      }),
       authFetch(`${base}twitter/tweets?limit=20`).then((r) => (r.ok ? r.json() : null)),
       authFetch(`${base}twitter/analytics`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([p, t, a]) => {
@@ -35,6 +40,8 @@ function TwitterContent() {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, []);
+
+  if (notConnected) return <ConnectPlatform platform="twitter" />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

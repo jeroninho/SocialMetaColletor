@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PlatformGate } from "@/components/connect-platform";
+import { PlatformGate, ConnectPlatform, isNotConnected } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Video, ThumbsUp, MessageCircle, TrendingUp, Clock, MousePointerClick, UserPlus, UserMinus, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import {
@@ -29,7 +29,7 @@ function fmt(n?: number) {
 }
 
 function YouTubeContent() {
-  const { data: channel, isLoading: loadingChannel } = useGetYoutubeChannel({
+  const { data: channel, isLoading: loadingChannel, error: primaryError } = useGetYoutubeChannel({
     query: { queryKey: getGetYoutubeChannelQueryKey() },
   });
   const { data: videosData, isLoading: loadingVideos } = useListYoutubeVideos(
@@ -49,6 +49,8 @@ function YouTubeContent() {
   const thumbnailCtr = channel?.thumbnailCtr ?? analytics?.thumbnailCtr ?? 0;
   const subscribersGained = channel?.subscribersGained ?? analytics?.subscribersGained ?? 0;
   const subscribersLost = channel?.subscribersLost ?? analytics?.subscribersLost ?? 0;
+
+  if (isNotConnected(primaryError)) return <ConnectPlatform platform="youtube" />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

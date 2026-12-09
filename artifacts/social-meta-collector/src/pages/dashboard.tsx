@@ -8,6 +8,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Users, Eye, Heart, Activity } from "lucide-react";
 import { ConnectPlatform, METRIC_PLATFORMS } from "@/components/connect-platform";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   PieChart,
@@ -87,7 +88,7 @@ export default function Dashboard() {
   const { theme } = useTheme();
   const dark = theme === "dark";
 
-  const { data: summary, isLoading } = useGetDashboardSummary({
+  const { data: summary, isLoading, isError, refetch } = useGetDashboardSummary({
     query: { queryKey: getGetDashboardSummaryQueryKey() },
   });
 
@@ -98,6 +99,17 @@ export default function Dashboard() {
   const tooltipStyle = getTooltipStyle(dark);
   const axisStyle    = getAxisStyle(dark);
   const gridColor    = getGridStyle(dark);
+
+  if (isError && !summary) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16 text-center" data-testid="dashboard-error">
+        <p className="text-sm text-muted-foreground">Não foi possível carregar o dashboard.</p>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          Tentar novamente
+        </Button>
+      </div>
+    );
+  }
 
   if (isLoading || !summary) {
     return (

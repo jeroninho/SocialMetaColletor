@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PlatformGate } from "@/components/connect-platform";
+import { PlatformGate, ConnectPlatform, isNotConnected } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, ThumbsUp, MessageCircle, Share2, TrendingUp } from "lucide-react";
 import {
@@ -29,7 +29,7 @@ function fmt(n?: number) {
 }
 
 function FacebookContent() {
-  const { data: page, isLoading: loadingPage } = useGetFacebookPage({
+  const { data: page, isLoading: loadingPage, error: primaryError } = useGetFacebookPage({
     query: { queryKey: getGetFacebookPageQueryKey() },
   });
   const { data: postsData, isLoading: loadingPosts } = useListFacebookPosts(
@@ -41,6 +41,8 @@ function FacebookContent() {
   });
 
   const isLoading = loadingPage || loadingPosts || loadingAnalytics;
+
+  if (isNotConnected(primaryError)) return <ConnectPlatform platform="facebook" />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

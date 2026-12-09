@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PlatformGate } from "@/components/connect-platform";
+import { PlatformGate, ConnectPlatform, isNotConnected } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Image, ThumbsUp, MessageCircle, TrendingUp } from "lucide-react";
 import {
@@ -29,7 +29,7 @@ function fmt(n?: number) {
 }
 
 function InstagramContent() {
-  const { data: profile, isLoading: loadingProfile } = useGetInstagramProfile({
+  const { data: profile, isLoading: loadingProfile, error: primaryError } = useGetInstagramProfile({
     query: { queryKey: getGetInstagramProfileQueryKey() },
   });
   const { data: mediaData, isLoading: loadingMedia } = useListInstagramMedia(
@@ -41,6 +41,8 @@ function InstagramContent() {
   });
 
   const isLoading = loadingProfile || loadingMedia || loadingAnalytics;
+
+  if (isNotConnected(primaryError)) return <ConnectPlatform platform="instagram" />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
