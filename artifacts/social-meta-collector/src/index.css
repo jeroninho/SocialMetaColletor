@@ -191,8 +191,8 @@
   --accent: 0 0% 14.12%;
   --accent-foreground: 0 0% 100%;
 
-  --destructive: 0 60% 50%;
-  --destructive-foreground: 0 0% 100%;
+  --destructive: 0 72% 65%; /* 5.2:1 as text on card, 5.8:1 with #111 tinta */
+  --destructive-foreground: 0 0% 6.67%;
 
   --input: 0 0% 18.04%;
   --ring: 226.83 100% 67.84%;

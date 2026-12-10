@@ -61,6 +61,10 @@ const PLATFORM_LABELS: Record<string, string> = {
   threads: "Threads",
 };
 
+// Redes de marca preta (TikTok, Threads) somem no tema escuro: o ícone usa a
+// tinta do tema, que no claro é #111 e no escuro é branca.
+const brandInk = (c: string) => (c === "#000000" ? "hsl(var(--foreground))" : c);
+
 interface PlatformDef {
   key: ConnectablePlatform;
   label: string;
@@ -280,7 +284,7 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
         }`}
         style={
           !validConnection
-            ? { backgroundColor: `${def.brandColor}15`, color: def.brandColor }
+            ? { backgroundColor: `${def.brandColor}15`, color: brandInk(def.brandColor) }
             : undefined
         }
       >
@@ -377,7 +381,7 @@ function ComingSoonCard({ def }: { def: ComingSoonDef }) {
 
       <div
         className="w-12 h-12 rounded-full flex items-center justify-center mb-2"
-        style={{ backgroundColor: `${def.brandColor}15`, color: def.brandColor }}
+        style={{ backgroundColor: `${def.brandColor}15`, color: brandInk(def.brandColor) }}
       >
         {def.icon}
       </div>

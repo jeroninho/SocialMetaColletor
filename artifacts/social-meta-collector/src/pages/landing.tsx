@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { CSSProperties } from "react";
 import { SiteNav } from "@/components/landing/site-nav";
 import { Hero } from "@/components/landing/hero";
@@ -19,6 +20,17 @@ const LIGHT_ACCENT = {
 // contato → rodapé. O espaço que livra o fim da página do dock do celular
 // fica no próprio rodapé (preto), não numa faixa branca depois dele.
 export default function LandingPage() {
+  // A landing é sempre clara: com tema escuro no sistema, o overscroll mostraria
+  // o fundo escuro do app em volta da página branca. Troca só enquanto montada.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.backgroundColor;
+    root.style.backgroundColor = "#ffffff";
+    return () => {
+      root.style.backgroundColor = previous;
+    };
+  }, []);
+
   return (
     <div style={LIGHT_ACCENT} className="min-h-svh bg-white font-sans text-[#111]">
       <SiteNav />

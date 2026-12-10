@@ -59,7 +59,7 @@ function YouTubeContent() {
           <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
           <span>
             YouTube Analytics não está disponível. Reconecte sua conta YouTube para conceder o escopo
-            <code className="mx-1 px-1.5 py-0.5 rounded bg-amber-500/20 font-mono text-xs">yt-analytics.readonly</code>
+            <code className="mx-1 px-1.5 py-0.5 rounded bg-muted font-mono text-xs">yt-analytics.readonly</code>
             e ver métricas reais (Watch Time, CTR, Impressões etc.).
           </span>
         </div>

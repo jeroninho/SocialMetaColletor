@@ -235,7 +235,7 @@ function PlatformForm({ platform, cred, callbackUrl, onSaved }: PlatformFormProp
             <div className="text-left">
               <p className="text-sm font-medium">{meta.label}</p>
               {cred?.clientIdPreview && (
-                <p className="text-xs text-muted-foreground font-mono">{cred.clientIdPreview}</p>
+                <p className="text-xs text-muted-foreground">{cred.clientIdPreview}</p>
               )}
             </div>
           </div>

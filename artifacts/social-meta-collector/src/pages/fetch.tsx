@@ -322,7 +322,7 @@ export default function FetchPage() {
                 onChange={(e) => setUrl(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="https://youtube.com/watch?v=..."
-                className="pl-10 h-11 font-mono text-sm rounded-xl border-border/60 bg-card/80"
+                className="pl-10 h-11 text-sm rounded-xl border-border/60 bg-card/80"
               />
             </div>
             <Button
