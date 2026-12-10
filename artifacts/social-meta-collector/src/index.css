@@ -211,7 +211,7 @@
   }
 
   html {
-    @apply scroll-smooth;
+    @apply motion-safe:scroll-smooth;
     font-size: 15px;
   }
 

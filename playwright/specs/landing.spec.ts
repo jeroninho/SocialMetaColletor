@@ -162,3 +162,150 @@ test.describe("Landing: nav, hero and motif", () => {
     });
   }
 });
+
+/** Rola a página inteira para disparar as entradas `whileInView`. */
+async function scrollThrough(page: Page) {
+  await page.evaluate(async () => {
+    const step = Math.max(200, Math.floor(window.innerHeight / 2));
+    for (let y = 0; y <= document.documentElement.scrollHeight; y += step) {
+      window.scrollTo({ top: y, behavior: "instant" });
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+    await new Promise((r) => setTimeout(r, 1200));
+  });
+}
+
+const FEATURES = [
+  "Workspaces por cliente",
+  "Papéis e convites",
+  "Comparador",
+  "Alertas e agendamentos",
+  "Métricas honestas",
+];
+
+test.describe("Landing: features, how it works and the band", () => {
+  test("#produto has the five features, each illustrated, and no code blocks", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const produto = page.locator("#produto");
+    for (const name of FEATURES) {
+      await expect(produto.getByRole("heading", { name, exact: true })).toHaveCount(1);
+    }
+    await expect(page.locator("#produto pre, #produto code")).toHaveCount(0);
+    // Cada item tem a sua ilustração: um trecho de interface mascarado no "—".
+    await expect(produto.locator("[data-feature]")).toHaveCount(5);
+    for (const item of await produto.locator("[data-feature]").all()) {
+      await expect(item.locator("[data-ui]").first()).toBeAttached();
+    }
+  });
+
+  test("#como-funciona shows the three steps with no visible numbering", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const how = page.locator("#como-funciona");
+    await how.scrollIntoViewIfNeeded();
+    await expect(how.getByText(/crie o workspace/i).first()).toBeVisible();
+    await expect(how.getByText(/conecte as redes/i).first()).toBeVisible();
+    await expect(how.getByText(/convide a equipe/i).first()).toBeVisible();
+    const text = await how.evaluate((el) => (el as HTMLElement).innerText);
+    expect(text).not.toMatch(/\b0?[1-3]\b[.)]?\s/);
+    // Uma <ol> é permitida, desde que os números não apareçam.
+    const markers = await how.evaluate((el) =>
+      [...el.querySelectorAll("li")].map((li) => getComputedStyle(li).listStyleType),
+    );
+    for (const m of markers) expect(m).toBe("none");
+  });
+
+  test("the page order is hero, produto, band, como funciona, contato", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const order = await page.evaluate(() => {
+      const pick = ["#hero-title", "#produto", "[data-motif-band]", "#como-funciona", "#contato"];
+      const els = pick.map((s) => document.querySelector(s));
+      if (els.some((e) => !e)) return pick.filter((_, i) => !els[i]);
+      return els.every((e, i) => i === 0 || !!(els[i - 1]!.compareDocumentPosition(e!) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    expect(order).toBe(true);
+  });
+
+  for (const vp of [WIDTHS[0], WIDTHS[2]]) {
+    test(`the motif band is a full-width rounded blue bar at ${vp.width}px`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      await scrollThrough(page);
+      const band = page.locator("[data-motif-band] .motif").first();
+      await expect(band).toBeVisible();
+      const box = await band.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { w: r.width, h: r.height, radius: parseFloat(cs.borderTopLeftRadius), bg: cs.backgroundColor };
+      });
+      expect(box.w).toBeGreaterThanOrEqual(vp.width - 64);
+      expect(box.h).toBeGreaterThanOrEqual(48);
+      expect(box.radius).toBeGreaterThanOrEqual(box.h / 2);
+      expect(box.bg).toBe("rgb(26, 75, 224)");
+    });
+  }
+
+  test("at least four large [data-ui] illustrations (300×200) are visible at 1440px", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    await scrollThrough(page);
+    const counts = await page.evaluate(() => {
+      const all = [...document.querySelectorAll("main [data-ui]")].filter((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+      });
+      const large = all.filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width >= 300 && r.height >= 200;
+      });
+      return { visible: all.length, large: large.length };
+    });
+    expect(counts.visible).toBeGreaterThanOrEqual(4);
+    expect(counts.large).toBeGreaterThanOrEqual(4);
+  });
+
+  for (const vp of [...WIDTHS, PHONES[1]]) {
+    test(`section titles fit in two lines and nothing overflows at ${vp.width}px`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      await scrollThrough(page);
+      const titles = await page.evaluate(() =>
+        [...document.querySelectorAll("#produto h2, #produto h3, #como-funciona h2, #como-funciona h3")].map((el) => {
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          return { text: el.textContent, lines: Math.round((el.getBoundingClientRect().height / lh) * 100) / 100 };
+        }),
+      );
+      expect(titles.length).toBeGreaterThanOrEqual(6);
+      expect(titles.filter((t) => t.lines > 2.02)).toEqual([]);
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(sw).toBeLessThanOrEqual(vp.width);
+    });
+  }
+
+  test("running text in the new sections is at least 16px in full ink", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLanding(page);
+    await scrollThrough(page);
+    const bad = await page.evaluate(() =>
+      [...document.querySelectorAll("#produto p, #como-funciona p")]
+        .filter((el) => !el.closest("[data-ui]"))
+        .map((el) => {
+          const cs = getComputedStyle(el);
+          return { text: (el.textContent ?? "").slice(0, 40), size: parseFloat(cs.fontSize), color: cs.color };
+        })
+        .filter((p) => p.size < 16 || p.color !== "rgb(17, 17, 17)"),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  test("smooth scrolling only applies without reduced motion", async ({ page }) => {
+    await openLanding(page);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe("smooth");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe("auto");
+  });
+});

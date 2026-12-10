@@ -2,11 +2,14 @@ import type { CSSProperties, ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { SiteNav } from "@/components/landing/site-nav";
 import { Hero } from "@/components/landing/hero";
+import { Features } from "@/components/landing/features";
+import { MotifBand } from "@/components/landing/motif-band";
+import { HowItWorks } from "@/components/landing/how-it-works";
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 /**
- * Seção ainda provisória: as Tasks 6 e 7 trocam o conteúdo. A âncora e um
+ * Seção ainda provisória: a Task 7 troca o conteúdo do contato. A âncora e um
  * título mínimo existem desde já para a navegação funcionar.
  */
 function PendingSection({
@@ -63,15 +66,9 @@ export default function LandingPage() {
       <SiteNav />
       <main>
         <Hero />
-        <PendingSection id="produto" title="Um workspace para cada cliente." tone="surface">
-          <p>
-            Conecte as cinco redes de cada cliente, compare campanhas e chame a equipe com o papel
-            certo: dono, editor ou leitor.
-          </p>
-        </PendingSection>
-        <PendingSection id="como-funciona" title="Do cadastro ao primeiro relatório.">
-          <p>Crie o workspace, conecte as redes e convide quem trabalha com você.</p>
-        </PendingSection>
+        <Features />
+        <MotifBand />
+        <HowItWorks />
         <PendingSection id="contato" title="Fale com a gente." tone="surface">
           <p>
             Escreva para{" "}
