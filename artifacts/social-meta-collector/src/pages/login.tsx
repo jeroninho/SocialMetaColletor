@@ -204,10 +204,10 @@ export default function LoginPage() {
         .login-submit {
           width: 100%;
           padding: 12px;
-          border-radius: 999px;
-          border: 1px solid hsl(var(--foreground));
-          background: hsl(var(--foreground));
-          color: hsl(var(--background));
+          border-radius: 9999px;
+          border: 1px solid hsl(var(--primary));
+          background: hsl(var(--primary));
+          color: hsl(var(--primary-foreground));
           font-size: 14.5px;
           font-weight: 500;
           font-family: var(--app-font-sans);
@@ -218,7 +218,7 @@ export default function LoginPage() {
           gap: 8px;
           transition: background-color 0.18s ease, transform 0.12s ease;
         }
-        .login-submit:hover:not(:disabled) { background: hsl(var(--foreground) / 0.88); }
+        .login-submit:hover:not(:disabled) { background: hsl(var(--primary) / 0.88); }
         .login-submit:active:not(:disabled) { transform: scale(0.985); }
         .login-submit:disabled { opacity: 0.5; cursor: not-allowed; }
 

@@ -217,7 +217,6 @@
 
   body {
     @apply font-sans antialiased bg-background text-foreground;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     line-height: 1.55;
@@ -227,16 +226,16 @@
   h1 {
     font-family: var(--app-font-heading);
     font-size: clamp(2rem, 5vw, 3.5rem);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.05;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
   }
   h2 {
     font-family: var(--app-font-heading);
     font-size: clamp(1.5rem, 3.5vw, 2.25rem);
-    font-weight: 400;
-    letter-spacing: -0.03em;
-    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
   }
   h3 {
     font-family: var(--app-font-sans);
@@ -246,7 +245,7 @@
   }
   h4, h5, h6 {
     font-family: var(--app-font-sans);
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: -0.005em;
   }
 
@@ -285,15 +284,24 @@
 
   .font-heading {
     font-family: var(--app-font-heading);
-    font-weight: 400;
-    letter-spacing: -0.025em;
+    font-weight: 600;
+    letter-spacing: -0.015em;
   }
 
-  .font-display {
-    font-family: var(--app-font-heading);
-    font-weight: 400;
-    letter-spacing: -0.04em;
+  /* Display style — landing and login only */
+  .display, .font-display {
+    font-family: var(--app-font-sans);
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    line-height: 0.88;
     font-style: normal;
+  }
+
+  /* The "—" motif: horizontal bar, fully rounded ends, flat blue */
+  .motif {
+    display: inline-block;
+    border-radius: 9999px;
+    background: hsl(var(--primary));
   }
 
   /* Eyebrow label — small caps style */
@@ -313,13 +321,13 @@
     justify-content: center;
     gap: 0.5rem;
     padding: 0.75rem 1.25rem;
-    border-radius: 999px;
-    background: hsl(var(--foreground));
-    color: hsl(var(--background));
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
     font-family: var(--app-font-sans);
     font-size: 0.9375rem;
     font-weight: 500;
-    border: 1px solid hsl(var(--foreground));
+    border: 1px solid hsl(var(--primary));
     cursor: pointer;
     transition: background-color 0.2s ease, transform 0.15s ease;
     text-decoration: none;
