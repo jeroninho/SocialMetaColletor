@@ -325,7 +325,7 @@ export default function AlertsPage() {
                       <div className="flex items-center justify-end gap-1">
                         <button onClick={() => handleToggle(rule.id)} className="p-1.5 rounded-md hover:bg-muted">
                           {rule.enabled
-                            ? <ToggleRight className="w-4 h-4 text-green-500" />
+                            ? <ToggleRight className="w-4 h-4 text-primary" />
                             : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
                         </button>
                         <button onClick={() => handleDelete(rule.id)} className="p-1.5 rounded-md hover:bg-destructive/10">

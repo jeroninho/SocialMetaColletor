@@ -234,7 +234,7 @@ export default function SchedulerPage() {
                         <div className="flex items-center justify-end gap-1">
                           <button onClick={() => handleToggle(schedule.id)} className="p-1.5 rounded-md hover:bg-muted">
                             {schedule.enabled
-                              ? <ToggleRight className="w-4 h-4 text-green-500" />
+                              ? <ToggleRight className="w-4 h-4 text-primary" />
                               : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
                           </button>
                           <button onClick={() => handleDelete(schedule.id)} className="p-1.5 rounded-md hover:bg-destructive/10">

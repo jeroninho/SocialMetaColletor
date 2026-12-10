@@ -155,9 +155,9 @@ function Text({ children, className }: { children: ReactNode; className?: string
  * cortam o que passar dele, como uma máscara.
  */
 const FIT = "origin-top-left scale-[0.72] md:scale-100 lg:scale-[1.2]";
-/** Só reduz no celular; no tablet e no desktop o trecho fica no tamanho real. */
-const FIT_PHONE = "origin-top-left scale-[0.72] md:scale-100";
 const FIT_SM = "origin-top-left scale-[0.72] md:scale-100 lg:scale-[1.1]";
+/** Os cards de métrica são pequenos: já crescem no tablet para o palco não ficar vazio. */
+const FIT_CARD = "origin-top-left scale-[0.72] md:scale-[1.2]";
 const FIT_WIDE = "origin-top-left scale-[0.72] md:scale-[0.88] lg:scale-[1.35]";
 
 export function Features() {
@@ -271,13 +271,13 @@ export function Features() {
             <Stage
               reduce={reduce}
               label="Ilustração: uma regra de alerta de engajamento e dois agendamentos de sincronização"
-              className="h-[240px] md:h-[300px]"
+              className="h-[240px] md:h-[300px] lg:h-[380px]"
             >
-              <Layer i={0} hy={-12} className="left-[12%] top-[30px] md:left-[9%] md:top-[20px]">
-                <UiAlertRule className={FIT_PHONE} />
+              <Layer i={0} hy={-12} className="left-[12%] top-[30px] md:left-[9%] md:top-[20px] lg:left-[8%] lg:top-[32px]">
+                <UiAlertRule className={FIT} />
               </Layer>
-              <Layer i={1} hy={-20} className="left-[40%] top-[132px] md:left-[44%] md:top-[168px] lg:left-[40%]">
-                <UiSchedules className={FIT_PHONE} />
+              <Layer i={1} hy={-20} className="left-[40%] top-[132px] md:left-[44%] md:top-[168px] lg:left-[30%] lg:top-[200px]">
+                <UiSchedules className={FIT} />
               </Layer>
             </Stage>
             <div className="mt-8">
@@ -292,13 +292,13 @@ export function Features() {
             <Stage
               reduce={reduce}
               label="Ilustração: dois cards de métrica; o alcance, que a rede não informa, aparece como um traço"
-              className="h-[240px] md:h-[300px]"
+              className="h-[240px] md:h-[300px] lg:h-[330px]"
             >
-              <Layer i={0} hy={-8} className="left-[14%] top-[40px] md:left-[12%] md:top-[70px] lg:left-[30px] lg:top-[64px]">
-                <UiMetricCard label="Visualizações" value="48.210" className={FIT_SM} />
+              <Layer i={0} hy={-8} className="left-[14%] top-[40px] md:left-[12%] md:top-[44px] lg:left-[48px] lg:top-[48px]">
+                <UiMetricCard label="Visualizações" value="48.210" className={FIT_CARD} />
               </Layer>
-              <Layer i={1} hy={-18} className="left-[40%] top-[125px] md:left-[50%] md:top-[120px] lg:left-[286px] lg:top-[118px]">
-                <UiMetricCard label="Alcance" value={null} className={FIT_SM} />
+              <Layer i={1} hy={-18} className="left-[40%] top-[125px] md:left-[54%] md:top-[150px] lg:left-[260px] lg:top-[176px]">
+                <UiMetricCard label="Alcance" value={null} className={FIT_CARD} />
               </Layer>
             </Stage>
             <div className="mt-8">

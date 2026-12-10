@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
+import { motion, useReducedMotion } from "motion/react";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/auth";
 import { getSafeNext } from "@/lib/api-url";
 import { LoginCard, type LoginMode } from "@/components/landing/login-card";
+import { LoginShowcase } from "@/components/landing/login-showcase";
 
 declare global {
   interface Window {
@@ -44,6 +46,7 @@ export default function LoginPage() {
     new URLSearchParams(window.location.search).get("mode") === "register" ? "register" : "login",
   );
   const [, navigate] = useLocation();
+  const reduce = useReducedMotion() ?? false;
   const { toast } = useToast();
   const { refetch } = useAuth();
 
@@ -166,39 +169,56 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-background">
-      <header className="px-6 sm:px-10 pt-8">
-        <Link href="/">
-          <span className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-            <span className="motif h-2.5 w-6" aria-hidden />
-            <span className="text-[16px] text-foreground font-semibold" style={{ letterSpacing: "-0.02em" }}>
-              SocialMetaCollector
+    // O login é sempre claro (direção C), como a landing: `.theme-light` reaplica os tokens claros
+    // mesmo com o tema escuro do app ativo. No desktop, o painel ao lado mostra o produto.
+    <div className="theme-light min-h-[100dvh] bg-background text-foreground lg:grid lg:grid-cols-2">
+      <div className="min-h-[100dvh] flex flex-col">
+        <header className="px-6 sm:px-10 pt-8">
+          <Link href="/">
+            <span className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+              <motion.span
+                className="motif h-2.5 w-6 origin-left"
+                aria-hidden
+                initial={reduce ? false : { scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+              />
+              <motion.span
+                className="text-[16px] text-foreground font-semibold"
+                style={{ letterSpacing: "-0.02em" }}
+                initial={reduce ? false : { opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.08 }}
+              >
+                SocialMetaCollector
+              </motion.span>
             </span>
-          </span>
-        </Link>
-      </header>
-      <main className="flex-1 flex items-center justify-center px-6 py-12">
-        <LoginCard
-          mode={mode}
-          onModeChange={(m) => { setMode(m); setError(null); }}
-          nome={nome}
-          email={email}
-          senha={senha}
-          onNome={setNome}
-          onEmail={setEmail}
-          onSenha={setSenha}
-          showSenha={showSenha}
-          onToggleSenha={() => setShowSenha((v) => !v)}
-          loading={loading}
-          error={error}
-          onSubmit={handleSubmit}
-          googleSlot={
-            googleClientId ? (
-              <div ref={googleBtnRef} style={{ display: "flex", justifyContent: "center", minHeight: 44 }} />
-            ) : undefined
-          }
-        />
-      </main>
+          </Link>
+        </header>
+        <main className="flex-1 flex items-center justify-center px-6 py-12">
+          <LoginCard
+            mode={mode}
+            onModeChange={(m) => { setMode(m); setError(null); }}
+            nome={nome}
+            email={email}
+            senha={senha}
+            onNome={setNome}
+            onEmail={setEmail}
+            onSenha={setSenha}
+            showSenha={showSenha}
+            onToggleSenha={() => setShowSenha((v) => !v)}
+            loading={loading}
+            error={error}
+            onSubmit={handleSubmit}
+            googleSlot={
+              googleClientId ? (
+                <div ref={googleBtnRef} style={{ display: "flex", justifyContent: "center", minHeight: 44 }} />
+              ) : undefined
+            }
+          />
+        </main>
+      </div>
+      <LoginShowcase className="hidden lg:block lg:sticky lg:top-0 lg:h-[100dvh]" />
     </div>
   );
 }

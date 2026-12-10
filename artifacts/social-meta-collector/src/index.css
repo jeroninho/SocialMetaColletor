@@ -67,8 +67,10 @@
 }
 
 /* ─── Light Mode — direction C ("um só símbolo") ───────────
-   bg #ffffff · surface #f4f4f4 · ink #111111 · secondary #6b6b6b · accent #1a4be0 */
-:root {
+   bg #ffffff · surface #f4f4f4 · ink #111111 · secondary #6b6b6b · accent #1a4be0
+   `.theme-light` re-applies these tokens to a subtree, so the login stays light
+   (direction C) even when the app theme on <html> is dark. */
+:root, .theme-light {
   --button-outline: rgba(0,0,0,.10);
   --badge-outline: rgba(0,0,0,.05);
   --opaque-button-border-intensity: -8;

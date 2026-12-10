@@ -6,8 +6,8 @@ const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 /**
  * A faixa azul de largura total, no formato do "—", que separa as duas
  * metades da landing (spec 5, uso 5), sobre a costura entre o cinza e o
- * branco. Ela cresce da esquerda quando aparece
- * e desliza alguns pixels com o scroll, como o "—" do hero.
+ * branco. Ela cresce da esquerda quando aparece, sai pela borda direita da
+ * tela (como o "—" do hero) e desliza alguns pixels com o scroll.
  */
 export function MotifBand() {
   const reduce = useReducedMotion() ?? false;
@@ -22,7 +22,7 @@ export function MotifBand() {
       <div className="relative mx-auto max-w-[1440px] px-5 md:px-8">
         <motion.div style={{ x }}>
           <motion.span
-            className="motif block h-16 w-full md:h-28 lg:h-40"
+            className="motif block h-16 w-[calc(100%+50vw)] md:h-28 lg:h-40"
             style={{ transformOrigin: "0% 50%" }}
             initial={reduce ? false : { scaleX: 0.06, opacity: 0 }}
             whileInView={{ scaleX: 1, opacity: 1 }}

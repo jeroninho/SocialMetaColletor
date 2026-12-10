@@ -22,7 +22,7 @@ Gerenciar múltiplas redes sociais significa alternar entre apps, planilhas e pa
 - Sincronização assíncrona via fila de jobs (BullMQ + Redis)
 - Cache de respostas do dashboard com Redis (TTL configurável)
 - Webhooks para eventos Meta (Facebook / Instagram)
-- Modo escuro / claro com paleta personalizada
+- Modo escuro / claro na área logada (a landing e o login são sempre claros)
 - Criptografia AES-256-GCM para tokens OAuth armazenados
 
 ---
@@ -32,8 +32,8 @@ Gerenciar múltiplas redes sociais significa alternar entre apps, planilhas e pa
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Frontend (React + Vite)                   │
-│   Dashboard │ Reports │ Fetch │ Connections │ Login              │
-│   Space Grotesk + Inter  │  Recharts  │  TanStack Query          │
+│   Landing │ Login │ Dashboard │ Reports │ Connections │ Membros  │
+│   Schibsted Grotesk  │  Recharts  │  TanStack Query  │  motion   │
 └───────────────────────────────┬─────────────────────────────────┘
                                 │ HTTP / REST
                                 ▼
@@ -228,8 +228,9 @@ Métricas de `metadata` (views, likes, comments, shares, impressions, reach, eng
 - axios (chamadas às APIs externas)
 
 **Frontend**
-- React 18 + Vite + TypeScript
-- Tailwind CSS v4
+- React 19 + Vite + TypeScript
+- Tailwind CSS v4 + componentes shadcn/ui
+- motion (`motion/react`) para as animações
 - Recharts (gráficos interativos)
 - Wouter (roteamento SPA)
 - TanStack Query (cache de estado remoto)
@@ -337,19 +338,49 @@ mocking patterns, and instructions for adding a new test.
 
 ---
 
-## Paleta de Design
+## Front-end
 
-| Papel | Cor | Hex |
-|-------|-----|-----|
-| Fundo navbar / sidebar | Azul petróleo | `#1E2A38` |
-| Acento primário | Roxo profundo | `#6C63FF` |
-| Fundo escuro | Cinza escuro | `#2C2C2C` |
-| Texto secundário | Cinza claro | `#E0E0E0` |
-| Sucesso | Verde | `#4CAF50` |
-| Alerta | Vermelho | `#F44336` |
-| Acento rosa | Rosa suave | `#FF6F91` |
-| YouTube | Vermelho | `#FF0000` |
-| Instagram | Rosa | `#FF6F91` |
-| Facebook | Azul | `#1877F2` |
+O app web fica em `artifacts/social-meta-collector`. A página inicial (`/`) é a landing pública; `/login` faz login e cadastro (`/login?mode=register` abre direto no cadastro); as rotas da área logada usam a barra lateral com o seletor de workspace.
 
-**Tipografia:** Space Grotesk (títulos/bold) + Inter (corpo/regular)
+### Portas
+
+| Variável | Padrão | Uso |
+|----------|--------|-----|
+| `PORT` (api-server) | `8080` | Porta do backend Express |
+| `PORT` (social-meta-collector) | `5173` | Porta do Vite |
+| `API_PORT` (social-meta-collector) | `8080` | Para onde o Vite encaminha `/api` |
+| `BASE_PATH` (social-meta-collector) | `/` | Prefixo de URL do app |
+| `API_PORT` / `WEB_PORT` (playwright) | `8080` / `5173` | Portas que os testes de navegador sobem ou reaproveitam |
+
+Para rodar em portas alternativas (por exemplo, quando 8080 e 5173 já estão em uso):
+
+```bash
+PORT=8081 pnpm --filter @workspace/api-server run dev
+PORT=5174 API_PORT=8081 BASE_PATH=/ pnpm --filter @workspace/social-meta-collector run dev
+```
+
+No Git Bash do Windows, prefixe o comando do Vite com `MSYS_NO_PATHCONV=1`, senão o `BASE_PATH=/` vira um caminho do Windows.
+
+### Testes de navegador (Playwright)
+
+Os specs ficam em `playwright/specs` e cobrem a landing, o login, o tema, a área logada e as conexões. O Playwright sobe o backend e o Vite sozinho, ou reaproveita os que já estiverem rodando nas portas indicadas. O backend precisa do `.env` com um `DATABASE_URL` válido, porque os testes criam usuários de verdade.
+
+```bash
+# Uma vez: baixa o Chromium
+pnpm --filter @workspace/playwright-e2e run test:install-browsers
+
+# Suíte inteira, nas portas padrão (8080 e 5173)
+pnpm --filter @workspace/playwright-e2e run test
+
+# Suíte inteira em portas alternativas
+API_PORT=8081 WEB_PORT=5174 pnpm --filter @workspace/playwright-e2e run test
+
+# Um arquivo só
+API_PORT=8081 WEB_PORT=5174 pnpm --filter @workspace/playwright-e2e run test specs/landing.spec.ts
+```
+
+As capturas que os specs visuais salvam vão para `playwright/test-results/visual/`.
+
+### Identidade visual: "Um só símbolo"
+
+A identidade gira em torno de um único símbolo: o "—", o traço que o app mostra quando uma rede não informa um dado. Ampliado em uma barra azul de pontas arredondadas, ele aparece em escala enorme no hero, como máscara dos trechos de interface, no formato do botão principal (pílula), como marcador de lista e na faixa que divide a landing. O mote é "números reais ou nada": nenhum número é inventado, nem na interface nem nas ilustrações. A única fonte é a Schibsted Grotesk (peso 800 e tracking -0.05em nos títulos da landing e do login). As cores são fundo `#ffffff`, superfície `#f4f4f4`, tinta `#111111`, texto secundário `#6b6b6b` e o azul `#1a4be0`, que aparece só no símbolo, nos links e no botão (no modo escuro da área logada, ele clareia para `#5b7fff`). As ilustrações são trechos da interface montados em HTML (`data-ui`), com números de exemplo, e não fotos de banco. Os componentes da Aceternity UI (navbar, dock, hero, funcionalidades, contato, login e sidebar) foram recriados do zero a partir das demonstrações públicas, sem código da versão Pro; cada arquivo recriado começa com um comentário que indica o componente de referência. Os gráficos mantêm as cores de cada rede, porque são dado e não decoração.
