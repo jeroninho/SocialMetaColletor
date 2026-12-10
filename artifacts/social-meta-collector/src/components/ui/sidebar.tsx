@@ -1,6 +1,14 @@
 "use client";
 import { cn } from "@/lib/utils";
-import React, { useState, useEffect, useRef, createContext, useContext } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useId,
+  createContext,
+  useContext,
+} from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMenu2, IconX } from "@tabler/icons-react";
 import { Link } from "wouter";
@@ -15,6 +23,11 @@ interface SidebarContextProps {
   open: boolean;
   setOpen: React.Dispatch<React.SetStateAction<boolean>>;
   animate: boolean;
+  /** Keys of nested overlays (menus, dialogs) that keep the desktop panel open. */
+  holds: React.MutableRefObject<Set<string>>;
+  /** True while at least one hold is active (re-renders the panel when it changes). */
+  held: boolean;
+  hold: (key: string, on: boolean) => void;
 }
 
 const SidebarContext = createContext<SidebarContextProps | undefined>(
@@ -28,6 +41,30 @@ export const useSidebar = () => {
   }
   return context;
 };
+
+/**
+ * Keeps the desktop panel open while `active` is true. Use it for anything the sidebar
+ * opens in a portal (dropdown menus, dialogs): their DOM lives under <body>, so focus or a
+ * click inside them would otherwise read as "left the panel" and collapse it under the menu.
+ * Safe outside a Sidebar (no-op).
+ */
+export function useSidebarHold() {
+  const ctx = useContext(SidebarContext);
+  const key = useId();
+  const hold = ctx?.hold;
+  const set = useCallback(
+    (active: boolean, suffix = "") => hold?.(key + suffix, active),
+    [hold, key],
+  );
+  useEffect(() => {
+    if (!hold) return;
+    return () => {
+      hold(key, false);
+      hold(key + "dialog", false);
+    };
+  }, [hold, key]);
+  return set;
+}
 
 export const SidebarProvider = ({
   children,
@@ -44,9 +81,17 @@ export const SidebarProvider = ({
 
   const open = openProp !== undefined ? openProp : openState;
   const setOpen = setOpenProp !== undefined ? setOpenProp : setOpenState;
+  const holds = useRef(new Set<string>());
+  const [held, setHeld] = useState(false);
+  // Writes the ref synchronously, so a blur that fires in the same tick already sees it.
+  const hold = useCallback((key: string, on: boolean) => {
+    if (on) holds.current.add(key);
+    else holds.current.delete(key);
+    setHeld(holds.current.size > 0);
+  }, []);
 
   return (
-    <SidebarContext.Provider value={{ open, setOpen, animate: animate }}>
+    <SidebarContext.Provider value={{ open, setOpen, animate, holds, held, hold }}>
       {children}
     </SidebarContext.Provider>
   );
@@ -105,20 +150,23 @@ export const DesktopSidebar = ({
   children: React.ReactNode;
   rail?: React.ReactNode;
 }) => {
-  const { open, setOpen, animate } = useSidebar();
+  const { open, setOpen, animate, holds, held } = useSidebar();
   const shown = open || !animate;
   const wrapRef = useRef<HTMLDivElement>(null);
+  // Hidden below md (the mobile drawer shares this state and handles its own close).
+  const isDesktop = () => !!wrapRef.current && wrapRef.current.offsetParent !== null;
+  const isHeld = () => holds.current.size > 0;
 
-  // Touch / keyboard: tapping outside or pressing Escape closes the panel.
+  // Touch / keyboard: tapping outside or pressing Escape closes the panel. While a nested
+  // menu or dialog is open (held), those belong to it: it closes itself, the panel stays.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      const wrap = wrapRef.current;
-      // Hidden below md (the mobile drawer shares this state and handles its own close).
-      if (wrap && wrap.offsetParent !== null && !wrap.contains(e.target as Node)) setOpen(false);
+      if (isHeld() || !isDesktop()) return;
+      if (!wrapRef.current!.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) setOpen(false);
+      if (e.key === "Escape" && !e.defaultPrevented && !isHeld()) setOpen(false);
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -128,17 +176,29 @@ export const DesktopSidebar = ({
     };
   }, [open, setOpen]);
 
+  // When the last nested overlay closes, it returns focus (Radix does it in a timeout).
+  // Settle after that: keep the panel if focus or the pointer is in it, close it otherwise.
+  useEffect(() => {
+    if (held || !open) return;
+    const id = window.setTimeout(() => {
+      const wrap = wrapRef.current;
+      if (!wrap || !isDesktop() || isHeld()) return;
+      if (!wrap.contains(document.activeElement) && !wrap.matches(":hover")) setOpen(false);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [held]);
+
   return (
     <div
       ref={wrapRef}
-      className="hidden md:block relative shrink-0 w-16 h-[100dvh] sticky top-0 z-40"
+      className="hidden md:block shrink-0 w-16 h-[100dvh] sticky top-0 z-40"
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={(e) => {
-        if (!e.currentTarget.contains(document.activeElement)) setOpen(false);
+        if (!isHeld() && !e.currentTarget.contains(document.activeElement)) setOpen(false);
       }}
       onFocus={() => setOpen(true)}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+        if (!isHeld() && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
       }}
     >
       <button

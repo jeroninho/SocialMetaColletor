@@ -72,14 +72,15 @@ function Rail() {
     ...(can("owner") ? [{ href: "/workspace/membros", icon: Users }] : []),
   ];
   return (
-    <div className="flex flex-col gap-0.5">
-      <div className="h-10 flex items-center px-1.5 mb-3">
+    // Rendered inside the rail <button>: phrasing content only, so spans, not divs.
+    <span className="flex flex-col gap-0.5">
+      <span className="h-10 flex items-center px-1.5 mb-3">
         <span className="w-6 h-6 rounded-sm bg-foreground flex items-center justify-center">
           <span className="block w-2 h-2 bg-background rounded-[1px]" />
         </span>
-      </div>
+      </span>
       {items.map((n) => (
-        <div
+        <span
           key={n.href}
           aria-hidden="true"
           className={`min-h-11 px-2.5 rounded-md flex items-center ${
@@ -87,9 +88,9 @@ function Rail() {
           }`}
         >
           <n.icon className={icon} strokeWidth={1.5} />
-        </div>
+        </span>
       ))}
-    </div>
+    </span>
   );
 }
 

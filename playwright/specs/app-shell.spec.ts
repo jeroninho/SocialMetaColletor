@@ -84,7 +84,66 @@ test.describe("App shell sidebar", () => {
     expect(await page.evaluate(() => localStorage.getItem("smc_workspace"))).toBeNull();
   });
 
-  test("touch: tapping the rail opens the sidebar without hover", async ({ browser, registerAndLogin }) => {
+  test("desktop: switching workspace from the panel keeps it open and focused", async ({
+    page,
+    registerAndLogin,
+    apiBaseUrl,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const suffix = `shell-ws-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const user = await registerAndLogin(page, makeTestUser(suffix));
+
+    // Second workspace via the API, same calls the owner/viewer test uses.
+    const login = await page.request.post(`${apiBaseUrl}/api/auth/login`, {
+      data: { email: user.email, senha: user.senha },
+    });
+    const token = ((await login.json()) as { token: string }).token;
+    const secondName = `Segundo ${suffix}`;
+    const created = await page.request.post(`${apiBaseUrl}/api/workspaces`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { name: secondName },
+    });
+    expect(created.status()).toBe(201);
+
+    await page.goto("/dashboard");
+    const rail = page.getByTestId("sidebar-rail");
+    const switcher = page.locator('[data-testid="workspace-switcher"]:visible');
+    await expect(switcher).toContainText(`Pessoal de ${user.nome}`, { timeout: 10_000 });
+
+    await rail.hover();
+    await expect(rail).toHaveAttribute("aria-expanded", "true");
+    await switcher.click();
+    await page.getByRole("menuitem", { name: new RegExp(secondName) }).click();
+
+    await expect(switcher).toContainText(secondName);
+    await expect(rail).toHaveAttribute("aria-expanded", "true");
+    await expect(switcher).toBeVisible();
+    await expect(switcher).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+
+    // Escape closes only the menu: the panel stays open and focus returns to the switcher.
+    await switcher.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(rail).toHaveAttribute("aria-expanded", "true");
+    await expect(switcher).toBeFocused();
+
+    // The portaled "Criar workspace" dialog also holds the panel and hands focus back.
+    const thirdName = `Terceiro ${suffix}`;
+    await switcher.click();
+    await page.getByRole("menuitem", { name: "Criar workspace" }).click();
+    const dialog = page.getByRole("dialog", { name: "Criar workspace" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Nome do workspace").fill(thirdName);
+    await dialog.getByRole("button", { name: "Criar" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(switcher).toContainText(thirdName);
+    await expect(rail).toHaveAttribute("aria-expanded", "true");
+    await expect(switcher).toBeFocused();
+  });
+
+  test("touch: tapping the rail opens the sidebar without hover",async ({ browser, registerAndLogin }) => {
     const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
     const page = await ctx.newPage();
     await registerAndLogin(page, makeTestUser(`shell-t-${Date.now()}`));

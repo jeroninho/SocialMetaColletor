@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Check, ChevronsUpDown, Plus, Users } from "lucide-react";
 import { Link } from "wouter";
 import { createWorkspace } from "@workspace/api-client-react";
@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useSidebarHold } from "@/components/ui/sidebar";
 
 export const ROLE_LABEL = { owner: "Dono", editor: "Editor", viewer: "Leitor" } as const;
 
@@ -24,6 +25,11 @@ export function WorkspaceSwitcher() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // The menu and the dialog are portaled to <body>: hold the desktop sidebar panel open while
+  // they are up, and release it only once focus is back (onCloseAutoFocus), so the panel never
+  // collapses under the menu nor leaves focus on <body>.
+  const hold = useSidebarHold();
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -45,9 +51,10 @@ export function WorkspaceSwitcher() {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(o) => o && hold(true)}>
         <DropdownMenuTrigger asChild>
           <button
+            ref={triggerRef}
             data-testid="workspace-switcher"
             className="w-full flex items-center justify-between gap-2 rounded-md border border-sidebar-border px-3 py-2 text-left text-[13px] hover:bg-sidebar-foreground/8"
           >
@@ -60,7 +67,7 @@ export function WorkspaceSwitcher() {
             <ChevronsUpDown className="w-4 h-4 flex-shrink-0 opacity-70" strokeWidth={1.5} />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuContent align="start" className="w-64" onCloseAutoFocus={() => hold(false)}>
           <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
           {workspaces.map((w) => (
             <DropdownMenuItem key={w.id} onSelect={() => w.id !== active?.id && setActive(w.id)}>
@@ -79,14 +86,26 @@ export function WorkspaceSwitcher() {
               </Link>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => setOpen(true)}>
+          <DropdownMenuItem
+            onSelect={() => {
+              hold(true, "dialog");
+              setOpen(true);
+            }}
+          >
             <Plus className="w-4 h-4 mr-2" /> Criar workspace
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent
+          onCloseAutoFocus={(e) => {
+            // The menu item that opened the dialog is gone: return focus to the switcher.
+            e.preventDefault();
+            triggerRef.current?.focus();
+            hold(false, "dialog");
+          }}
+        >
           <form onSubmit={handleCreate}>
             <DialogHeader>
               <DialogTitle>Criar workspace</DialogTitle>
