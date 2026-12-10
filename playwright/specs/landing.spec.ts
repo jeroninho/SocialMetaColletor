@@ -308,4 +308,84 @@ test.describe("Landing: features, how it works and the band", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe("auto");
   });
+
+  for (const vp of WIDTHS) {
+    test(`interface fragments inside an illustration never overlap at ${vp.width}px`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      await scrollThrough(page);
+      const overlaps = await page.evaluate(() => {
+        const out: string[] = [];
+        for (const f of document.querySelectorAll<HTMLElement>("[data-feature]")) {
+          const stage = f.querySelector("[data-ui]")!;
+          const frames = [...stage.querySelectorAll("[data-ui]")]
+            .map((e) => e.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.height > 0);
+          for (let i = 0; i < frames.length; i++)
+            for (let j = i + 1; j < frames.length; j++) {
+              const a = frames[i]!, b = frames[j]!;
+              const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (ox > 1 && oy > 1) out.push(`${f.dataset.feature}: ${Math.round(ox)}x${Math.round(oy)}`);
+            }
+        }
+        return out;
+      });
+      expect(overlaps).toEqual([]);
+    });
+  }
+
+  test("the mobile dock hides while scrolling down and comes back on scroll-up", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLanding(page);
+    const dock = page.locator("[data-dock]");
+    const nav = page.getByRole("navigation", { name: "Atalhos" });
+    await expect(dock).toHaveAttribute("data-state", "shown");
+    await expect(nav).toBeVisible();
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(80);
+    }
+    await expect(dock).toHaveAttribute("data-state", "hidden");
+    await expect(dock).toHaveAttribute("inert", "");
+    await expect(nav).toBeHidden();
+    // escondido: fora da tela, sem foco possível
+    await expect.poll(() => dock.evaluate((el) => getComputedStyle(el).visibility)).toBe("hidden");
+    await page.mouse.wheel(0, -300);
+    await expect(dock).toHaveAttribute("data-state", "shown");
+    await expect(dock).not.toHaveAttribute("inert", /.*/);
+    await expect(nav).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Entrar" })).toBeVisible();
+  });
+
+  test("the mobile dock is visible again at the very end of the page", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLanding(page);
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(80);
+    }
+    await expect(page.locator("[data-dock]")).toHaveAttribute("data-state", "hidden");
+    await page.mouse.wheel(0, 20000);
+    await expect(page.locator("[data-dock]")).toHaveAttribute("data-state", "shown");
+    await expect(page.getByRole("navigation", { name: "Atalhos" })).toBeVisible();
+  });
+
+  test("under reduced motion the dock still hides and shows, without travel", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLanding(page);
+    const dock = page.locator("[data-dock]");
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(80);
+    }
+    await expect(dock).toHaveAttribute("data-state", "hidden");
+    const t = await dock.evaluate((el) => getComputedStyle(el).transform);
+    expect(t === "none" || /matrix\(1, 0, 0, 1, 0, 0\)/.test(t)).toBe(true);
+    await expect.poll(() => dock.evaluate((el) => getComputedStyle(el).visibility)).toBe("hidden");
+    await page.mouse.wheel(0, -300);
+    await expect(dock).toHaveAttribute("data-state", "shown");
+    await expect(page.getByRole("navigation", { name: "Atalhos" })).toBeVisible();
+  });
 });

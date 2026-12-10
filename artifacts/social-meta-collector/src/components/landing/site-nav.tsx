@@ -1,7 +1,7 @@
 // Referência: Aceternity navbar-dark-shadow (recriado, sem código Pro)
 import { useState } from "react";
 import { Link } from "wouter";
-import { motion } from "motion/react";
+import { motion, useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
 import { IconLayoutGrid, IconMail, IconRoute } from "@tabler/icons-react";
 import { FloatingDock, type DockItem } from "@/components/ui/floating-dock";
 
@@ -69,9 +69,55 @@ export function SiteNav() {
           </nav>
         </div>
       </header>
-      <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center md:hidden">
-        <FloatingDock items={DOCK_ITEMS} />
-      </div>
+      <MobileDock />
     </>
+  );
+}
+
+const EDGE = 80; // px do topo e do fim da página em que o dock sempre aparece
+const JITTER = 4; // px de scroll ignorados, para o dock não piscar
+
+/**
+ * O dock do celular some enquanto a pessoa rola para baixo e volta quando ela
+ * rola para cima, no topo e no fim da página: assim ele nunca fica parado em
+ * cima de um título. Escondido, ele fica `inert` (fora do foco, do clique e da
+ * árvore de acessibilidade) e `visibility: hidden` depois da saída. Com
+ * movimento reduzido a troca é instantânea, sem deslocamento.
+ */
+function MobileDock() {
+  const reduce = useReducedMotion() ?? false;
+  const { scrollY } = useScroll();
+  const [hidden, setHidden] = useState(false);
+  // Depois que a saída termina, o dock também deixa de ser pintado.
+  const [gone, setGone] = useState(false);
+  const show = () => {
+    setGone(false);
+    setHidden(false);
+  };
+
+  useMotionValueEvent(scrollY, "change", (y) => {
+    const prev = scrollY.getPrevious() ?? y;
+    const end = document.documentElement.scrollHeight - window.innerHeight;
+    if (y <= EDGE || y >= end - EDGE) show();
+    else if (y > prev + JITTER) setHidden(true);
+    else if (y < prev - JITTER) show();
+  });
+
+  return (
+    <motion.div
+      data-dock
+      data-state={hidden ? "hidden" : "shown"}
+      inert={hidden}
+      className="fixed inset-x-0 bottom-4 z-40 flex justify-center md:hidden"
+      style={{ visibility: gone ? "hidden" : "visible" }}
+      initial={false}
+      animate={hidden ? { y: reduce ? 0 : "160%", opacity: 0 } : { y: 0, opacity: 1 }}
+      onAnimationComplete={() => {
+        if (hidden) setGone(true);
+      }}
+      transition={reduce ? { duration: 0 } : { duration: hidden ? 0.22 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <FloatingDock items={DOCK_ITEMS} />
+    </motion.div>
   );
 }

@@ -33,7 +33,7 @@ const part: Variants = {
  */
 function layer(i: number, hx: number, hy: number): Variants {
   return {
-    hidden: { opacity: 0, y: 40 },
+    hidden: { opacity: 0, y: RISE },
     shown: {
       opacity: 1,
       x: 0,
@@ -154,6 +154,8 @@ function Text({ children, className }: { children: ReactNode; className?: string
  * cortam o que passar dele, como uma máscara.
  */
 const FIT = "origin-top-left scale-[0.72] md:scale-100 lg:scale-[1.2]";
+/** Só reduz no celular; no tablet e no desktop o trecho fica no tamanho real. */
+const FIT_PHONE = "origin-top-left scale-[0.72] md:scale-100";
 const FIT_SM = "origin-top-left scale-[0.72] md:scale-100 lg:scale-[1.1]";
 const FIT_WIDE = "origin-top-left scale-[0.72] md:scale-[0.88] lg:scale-[1.35]";
 
@@ -206,10 +208,10 @@ export function Features() {
               label="Ilustração: o seletor com três workspaces de exemplo e as cinco redes do workspace ativo"
               className="h-[240px] md:h-[340px] lg:col-span-8 lg:h-[400px]"
             >
-              <Layer i={0} hy={-12} className="left-[14%] top-[34px] md:left-[5%] md:top-[56px] lg:left-[5%] lg:top-[64px]">
+              <Layer i={0} hy={-12} className="left-[calc(50%-101px)] top-[56px] md:left-[5%] md:top-[56px] lg:left-[5%] lg:top-[64px]">
                 <UiWorkspaceSwitcher className={FIT} />
               </Layer>
-              <Layer i={1} hy={-22} className="left-[44%] top-[74px] md:left-[51%] md:top-[44px] lg:left-[42%] lg:top-[30px]">
+              <Layer i={1} hy={-22} className="hidden md:left-[51%] md:block md:top-[44px] lg:left-[42%] lg:top-[30px]">
                 <UiNetworksPanel className={FIT} />
               </Layer>
             </Stage>
@@ -233,10 +235,10 @@ export function Features() {
               label="Ilustração: a lista de membros com os papéis Dono, Editor e Leitor e o convite por link"
               className="h-[240px] md:h-[320px] lg:order-1 lg:col-span-7 lg:h-[340px]"
             >
-              <Layer i={0} hx={-10} hy={-6} className="left-[12%] top-[52px] md:left-[5%] md:top-[60px] lg:left-[6%] lg:top-[64px]">
+              <Layer i={0} hx={-10} hy={-6} className="left-[calc(50%-115px)] top-[60px] md:left-[5%] md:top-[60px] lg:left-[6%] lg:top-[64px]">
                 <UiMembersList className={FIT_SM} />
               </Layer>
-              <Layer i={1} hx={10} hy={-14} className="left-[30%] top-[150px] md:left-[51%] md:top-[36px] lg:left-[52%] lg:top-[96px]">
+              <Layer i={1} hx={10} hy={-14} className="hidden md:left-[51%] md:block md:top-[36px] lg:left-[52%] lg:top-[96px]">
                 <UiInviteForm className={FIT_SM} />
               </Layer>
             </Stage>
@@ -270,11 +272,11 @@ export function Features() {
               label="Ilustração: uma regra de alerta de engajamento e dois agendamentos de sincronização"
               className="h-[240px] md:h-[300px]"
             >
-              <Layer i={0} hy={-12} className="left-[12%] top-[30px] md:left-[9%] md:top-[44px]">
-                <UiAlertRule className={FIT_SM} />
+              <Layer i={0} hy={-12} className="left-[12%] top-[30px] md:left-[9%] md:top-[20px]">
+                <UiAlertRule className={FIT_PHONE} />
               </Layer>
-              <Layer i={1} hy={-20} className="left-[40%] top-[132px] md:left-[44%] md:top-[150px] lg:left-[36%]">
-                <UiSchedules className={FIT_SM} />
+              <Layer i={1} hy={-20} className="left-[40%] top-[132px] md:left-[44%] md:top-[168px] lg:left-[40%]">
+                <UiSchedules className={FIT_PHONE} />
               </Layer>
             </Stage>
             <div className="mt-8">
@@ -291,11 +293,11 @@ export function Features() {
               label="Ilustração: dois cards de métrica; o alcance, que a rede não informa, aparece como um traço"
               className="h-[240px] md:h-[300px]"
             >
-              <Layer i={0} hy={-8} className="left-[13%] top-[56px] md:left-[12%] md:top-[70px]">
-                <UiMetricCard label="Visualizações" value="48.210" className={FIT} />
+              <Layer i={0} hy={-8} className="left-[14%] top-[40px] md:left-[12%] md:top-[70px] lg:left-[30px] lg:top-[64px]">
+                <UiMetricCard label="Visualizações" value="48.210" className={FIT_SM} />
               </Layer>
-              <Layer i={1} hy={-18} className="left-[50%] top-[96px] md:left-[50%] md:top-[120px] lg:left-[46%]">
-                <UiMetricCard label="Alcance" value={null} className={FIT} />
+              <Layer i={1} hy={-18} className="left-[40%] top-[125px] md:left-[50%] md:top-[120px] lg:left-[286px] lg:top-[118px]">
+                <UiMetricCard label="Alcance" value={null} className={FIT_SM} />
               </Layer>
             </Stage>
             <div className="mt-8">
