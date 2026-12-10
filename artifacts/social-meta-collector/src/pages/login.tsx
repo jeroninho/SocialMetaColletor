@@ -185,7 +185,7 @@ export default function LoginPage() {
           font-size: 14.5px;
           color: hsl(var(--foreground));
           outline: none;
-          font-family: 'Inter', sans-serif;
+          font-family: var(--app-font-sans);
           transition: border-color 0.18s ease;
         }
         .login-input:focus {
@@ -210,7 +210,7 @@ export default function LoginPage() {
           color: hsl(var(--background));
           font-size: 14.5px;
           font-weight: 500;
-          font-family: 'Inter', sans-serif;
+          font-family: var(--app-font-sans);
           cursor: pointer;
           display: flex;
           align-items: center;
@@ -227,7 +227,7 @@ export default function LoginPage() {
           padding: 9px;
           font-size: 13.5px;
           font-weight: 500;
-          font-family: 'Inter', sans-serif;
+          font-family: var(--app-font-sans);
           border: none;
           border-radius: 4px;
           cursor: pointer;

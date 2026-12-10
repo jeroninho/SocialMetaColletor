@@ -76,7 +76,9 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@tabler/icons-react": "^3.56.0",
     "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.7"
+    "jspdf-autotable": "^5.0.7",
+    "motion": "^15.0.2"
   }
 }
