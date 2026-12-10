@@ -62,12 +62,37 @@ function Brand() {
   );
 }
 
+function Rail() {
+  const { can } = useWorkspace();
+  const items = [
+    ...navMain,
+    ...navLearn,
+    { href: "/connections", icon: Settings },
+    ...(can("owner") ? [{ href: "/workspace/membros", icon: Users }] : []),
+  ];
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="h-10 flex items-center px-1.5 mb-3">
+        <span className="w-6 h-6 rounded-sm bg-foreground flex items-center justify-center">
+          <span className="block w-2 h-2 bg-background rounded-[1px]" />
+        </span>
+      </div>
+      {items.map((n) => (
+        <div key={n.href} className="min-h-11 px-2.5 flex items-center">
+          <n.icon className={icon} strokeWidth={1.5} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SectionLabel({ children }: { children: React.ReactNode }) {
   const { open } = useSidebar();
   return (
     <p
       className="text-[10px] font-medium uppercase tracking-[0.14em] text-sidebar-foreground/60 mt-5 mb-1 px-2.5 h-4 whitespace-nowrap overflow-hidden"
       style={{ opacity: open ? 1 : 0 }}
+      aria-hidden={!open}
     >
       {children}
     </p>
@@ -100,7 +125,9 @@ function SidebarContent() {
         <Brand />
       </div>
 
-      <div className="pt-3 min-h-[3.75rem]">{open ? <WorkspaceSwitcher /> : null}</div>
+      <div className="pt-3 min-h-[3.75rem]">
+        <WorkspaceSwitcher />
+      </div>
 
       <nav className="flex-1 overflow-y-auto overflow-x-hidden pb-4" aria-label="Principal">
         <SectionLabel>Navegação</SectionLabel>
@@ -128,7 +155,7 @@ function SidebarContent() {
         <div className="w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center flex-shrink-0 text-[12px] font-medium uppercase">
           {user?.nome.charAt(0) ?? ""}
         </div>
-        <div className="min-w-0 flex-1" style={{ opacity: open ? 1 : 0 }}>
+        <div className="min-w-0 flex-1" style={{ opacity: open ? 1 : 0 }} aria-hidden={!open}>
           <p className="text-[13px] font-medium truncate">{user?.nome}</p>
           <p className="text-[11px] truncate text-sidebar-foreground/70">{user?.email}</p>
         </div>
@@ -152,7 +179,7 @@ export function AppSidebar({ children }: { children: React.ReactNode }) {
     <MotionConfig reducedMotion="user">
       <div className="min-h-[100dvh] flex flex-col md:flex-row w-full bg-background">
         <Sidebar open={open} setOpen={setOpen}>
-          <SidebarBody bar={<Brand />}>
+          <SidebarBody bar={<Brand />} rail={<Rail />}>
             <SidebarContent />
           </SidebarBody>
         </Sidebar>

@@ -2,7 +2,7 @@ import { test, expect, makeTestUser } from "../fixtures/test-user.js";
 
 test.describe("App shell sidebar", () => {
   test("owner sees Membros, viewer does not (desktop)", async ({ browser, registerAndLogin, apiBaseUrl }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(90_000); // registers two users; slow under full-suite load
     const ownerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const ownerPage = await ownerCtx.newPage();
     const owner = await registerAndLogin(ownerPage, makeTestUser(`shell-o-${Date.now()}`));
@@ -54,7 +54,14 @@ test.describe("App shell sidebar", () => {
     await page.getByRole("button", { name: "Abrir menu" }).click();
     const drawer = page.getByRole("dialog", { name: "Menu" });
     await expect(drawer).toBeVisible();
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
     await expect(drawer.getByRole("link", { name: "Membros" })).toBeVisible();
+    // Escape closes immediately and returns focus to the trigger.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+    await page.getByRole("button", { name: "Abrir menu" }).click();
+    await expect(drawer).toBeVisible();
     await drawer.getByTestId("workspace-switcher").click();
     await expect(page.getByRole("menuitem", { name: new RegExp(`Pessoal de ${user.nome}`) })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -69,6 +76,7 @@ test.describe("App shell sidebar", () => {
     await page.goto("/dashboard");
     await expect(page.getByRole("link", { name: "Membros" })).toBeVisible({ timeout: 10_000 });
     expect(await page.evaluate(() => localStorage.getItem("smc_workspace"))).not.toBeNull();
+    await page.getByTestId("sidebar-rail").hover(); // expand the panel like a user would
     await page.getByRole("button", { name: "Sair" }).click();
     await page.waitForURL(/\/login/);
     expect(await page.evaluate(() => localStorage.getItem("smc_workspace"))).toBeNull();

@@ -66,6 +66,7 @@ test.describe("Auth UI flow", () => {
     await page.waitForURL(/\/dashboard/);
 
     // Logout button in the sidebar has title="Sair" (LogOut icon).
+    await page.getByTestId("sidebar-rail").hover(); // expand the collapsed sidebar first
     await page.getByRole("button", { name: "Sair" }).click();
 
     await page.waitForURL(/\/login/, { timeout: 10_000 });

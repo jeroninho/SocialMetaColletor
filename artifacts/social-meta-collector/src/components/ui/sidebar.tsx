@@ -1,6 +1,6 @@
 "use client";
 import { cn } from "@/lib/utils";
-import React, { useState, createContext, useContext } from "react";
+import React, { useState, useEffect, useRef, createContext, useContext } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMenu2, IconX } from "@tabler/icons-react";
 import { Link } from "wouter";
@@ -72,56 +72,145 @@ export const Sidebar = ({
 
 export const SidebarBody = ({
   bar,
-  ...props
-}: React.ComponentProps<typeof motion.div> & { bar?: React.ReactNode }) => {
+  rail,
+  children,
+  className,
+}: {
+  bar?: React.ReactNode;
+  /** Decorative icon-only column shown while the desktop panel is collapsed. */
+  rail?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) => {
   return (
     <>
-      <DesktopSidebar {...props} />
-      <MobileSidebar bar={bar}>{props.children as React.ReactNode}</MobileSidebar>
+      <DesktopSidebar rail={rail} className={className}>
+        {children}
+      </DesktopSidebar>
+      <MobileSidebar bar={bar}>{children}</MobileSidebar>
     </>
   );
 };
 
+/*
+ * Desktop: a fixed 64px layout column (content never reflows). The full 260px panel
+ * overlays the content and is revealed with transform + opacity only.
+ */
 export const DesktopSidebar = ({
   className,
   children,
-  ...props
-}: React.ComponentProps<typeof motion.div>) => {
+  rail,
+}: {
+  className?: string;
+  children: React.ReactNode;
+  rail?: React.ReactNode;
+}) => {
   const { open, setOpen, animate } = useSidebar();
+  const shown = open || !animate;
   return (
-    <>
+    <div
+      className="hidden md:block relative shrink-0 w-16 h-[100dvh] sticky top-0 z-40"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={(e) => {
+        if (!e.currentTarget.contains(document.activeElement)) setOpen(false);
+      }}
+      onFocus={() => setOpen(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <div
+        data-testid="sidebar-rail"
+        aria-hidden="true"
+        className="absolute inset-0 px-3 py-4 bg-sidebar border-r border-sidebar-border overflow-hidden"
+      >
+        {rail}
+      </div>
       <motion.div
+        initial={false}
+        animate={{ x: shown ? "0%" : "-100%", opacity: shown ? 1 : 0 }}
+        transition={{ duration: 0.2, ease: "easeOut" }}
         className={cn(
-          "sticky top-0 h-[100dvh] px-3 py-4 hidden md:flex md:flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border overflow-hidden w-[260px] shrink-0",
+          "absolute inset-y-0 left-0 w-[260px] px-3 py-4 flex flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border",
           className
         )}
-        animate={{
-          width: animate ? (open ? "260px" : "64px") : "260px",
-        }}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
-        }}
-        {...props}
       >
         {children}
       </motion.div>
-    </>
+    </div>
   );
 };
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
 export const MobileSidebar = ({
   className,
   children,
   bar,
-}: React.ComponentProps<"div"> & { bar?: React.ReactNode }) => {
+}: {
+  className?: string;
+  children: React.ReactNode;
+  bar?: React.ReactNode;
+}) => {
   const { open, setOpen } = useSidebar();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+
+  // Focus into the drawer on open, back to the trigger on close; lock body scroll.
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      const prev = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      closeRef.current?.focus();
+      return () => {
+        document.body.style.overflow = prev;
+      };
+    }
+    if (wasOpen.current) {
+      wasOpen.current = false;
+      triggerRef.current?.focus();
+    }
+    return undefined;
+  }, [open]);
+
+  // Escape closes anywhere while open, unless a nested menu already handled it.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
+
+  // Simple focus trap for Tab / Shift+Tab inside the drawer.
+  function trapTab(e: React.KeyboardEvent<HTMLDivElement>) {
+    const drawer = drawerRef.current;
+    if (e.key !== "Tab" || !drawer || !drawer.contains(e.target as Node)) return;
+    const items = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      (el) => el.offsetParent !== null
+    );
+    if (!items.length) return;
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   return (
     <div className="flex md:hidden h-14 shrink-0 items-center justify-between gap-2 px-4 bg-sidebar text-sidebar-foreground border-b border-sidebar-border">
       <div className="min-w-0 flex-1">{bar}</div>
       <button
+        ref={triggerRef}
         type="button"
         aria-label="Abrir menu"
         aria-expanded={open}
@@ -133,10 +222,8 @@ export const MobileSidebar = ({
       <AnimatePresence>
         {open && (
           <>
-            <motion.button
-              type="button"
-              aria-label="Fechar menu"
-              tabIndex={-1}
+            <motion.div
+              aria-hidden="true"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -145,6 +232,7 @@ export const MobileSidebar = ({
               className="fixed inset-0 z-40 bg-black/40"
             />
             <motion.div
+              ref={drawerRef}
               role="dialog"
               aria-modal="true"
               aria-label="Menu"
@@ -152,15 +240,14 @@ export const MobileSidebar = ({
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: "-100%", opacity: 0 }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && !document.querySelector('[role="menu"]')) setOpen(false);
-              }}
+              onKeyDown={trapTab}
               className={cn(
                 "fixed inset-y-0 left-0 z-40 h-[100dvh] w-[85%] max-w-sm bg-sidebar text-sidebar-foreground border-r border-sidebar-border px-4 py-4 flex flex-col overflow-y-auto",
                 className
               )}
             >
               <button
+                ref={closeRef}
                 type="button"
                 aria-label="Fechar menu"
                 onClick={() => setOpen(false)}
