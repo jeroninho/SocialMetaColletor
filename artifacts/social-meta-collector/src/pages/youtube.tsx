@@ -45,10 +45,10 @@ function YouTubeContent() {
   const analyticsAvailable = channel?.analyticsAvailable ?? analytics?.analyticsAvailable ?? false;
   const periodDays = channel?.periodDays ?? analytics?.periodDays ?? 28;
   const watchTimeMinutes = channel?.watchTimeMinutes ?? analytics?.watchTimeMinutes ?? null;
-  const thumbnailImpressions = channel?.thumbnailImpressions ?? analytics?.thumbnailImpressions ?? 0;
-  const thumbnailCtr = channel?.thumbnailCtr ?? analytics?.thumbnailCtr ?? 0;
-  const subscribersGained = channel?.subscribersGained ?? analytics?.subscribersGained ?? 0;
-  const subscribersLost = channel?.subscribersLost ?? analytics?.subscribersLost ?? 0;
+  const thumbnailImpressions = channel?.thumbnailImpressions ?? analytics?.thumbnailImpressions ?? null;
+  const thumbnailCtr = channel?.thumbnailCtr ?? analytics?.thumbnailCtr ?? null;
+  const subscribersGained = channel?.subscribersGained ?? analytics?.subscribersGained ?? null;
+  const subscribersLost = channel?.subscribersLost ?? analytics?.subscribersLost ?? null;
 
   if (isNotConnected(primaryError)) return <ConnectPlatform platform="youtube" />;
 
@@ -119,7 +119,7 @@ function YouTubeContent() {
           },
           {
             label: `Thumbnail CTR (${periodDays}d)`,
-            value: analyticsAvailable ? `${(thumbnailCtr * 100).toFixed(2)}%` : "—",
+            value: analyticsAvailable && thumbnailCtr != null ? `${(thumbnailCtr * 100).toFixed(2)}%` : "—",
             icon: MousePointerClick,
           },
           {
