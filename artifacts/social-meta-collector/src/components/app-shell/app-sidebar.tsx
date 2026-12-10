@@ -64,6 +64,7 @@ function Brand() {
 
 function Rail() {
   const { can } = useWorkspace();
+  const [location] = useLocation();
   const items = [
     ...navMain,
     ...navLearn,
@@ -78,7 +79,13 @@ function Rail() {
         </span>
       </div>
       {items.map((n) => (
-        <div key={n.href} className="min-h-11 px-2.5 flex items-center">
+        <div
+          key={n.href}
+          aria-hidden="true"
+          className={`min-h-11 px-2.5 rounded-md flex items-center ${
+            location === n.href || location.startsWith(n.href + "/") ? "bg-sidebar-accent" : ""
+          }`}
+        >
           <n.icon className={icon} strokeWidth={1.5} />
         </div>
       ))}

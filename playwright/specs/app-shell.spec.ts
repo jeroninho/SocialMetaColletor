@@ -37,9 +37,11 @@ test.describe("App shell sidebar", () => {
     await viewerPage.addInitScript((id: string) => window.localStorage.setItem("smc_workspace", id), wsId);
 
     await ownerPage.goto("/dashboard");
+    await ownerPage.getByTestId("sidebar-rail").hover();
     await expect(ownerPage.getByRole("link", { name: "Membros" })).toBeVisible({ timeout: 10_000 });
 
     await viewerPage.goto("/dashboard");
+    await viewerPage.getByTestId("sidebar-rail").hover();
     await expect(viewerPage.getByRole("link", { name: "Dashboard" })).toBeVisible({ timeout: 10_000 });
     await expect(viewerPage.getByRole("link", { name: "Membros" })).toHaveCount(0);
 
@@ -80,5 +82,18 @@ test.describe("App shell sidebar", () => {
     await page.getByRole("button", { name: "Sair" }).click();
     await page.waitForURL(/\/login/);
     expect(await page.evaluate(() => localStorage.getItem("smc_workspace"))).toBeNull();
+  });
+
+  test("touch: tapping the rail opens the sidebar without hover", async ({ browser, registerAndLogin }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+    const page = await ctx.newPage();
+    await registerAndLogin(page, makeTestUser(`shell-t-${Date.now()}`));
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: "Abrir menu lateral" }).tap();
+    const sair = page.getByRole("button", { name: "Sair" });
+    await expect(sair).toBeVisible();
+    await sair.tap();
+    await page.waitForURL(/\/login/);
+    await ctx.close();
   });
 });

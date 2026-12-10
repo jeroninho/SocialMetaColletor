@@ -107,8 +107,30 @@ export const DesktopSidebar = ({
 }) => {
   const { open, setOpen, animate } = useSidebar();
   const shown = open || !animate;
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Touch / keyboard: tapping outside or pressing Escape closes the panel.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const wrap = wrapRef.current;
+      // Hidden below md (the mobile drawer shares this state and handles its own close).
+      if (wrap && wrap.offsetParent !== null && !wrap.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen]);
+
   return (
     <div
+      ref={wrapRef}
       className="hidden md:block relative shrink-0 w-16 h-[100dvh] sticky top-0 z-40"
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={(e) => {
@@ -119,14 +141,18 @@ export const DesktopSidebar = ({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
       }}
     >
-      <div
+      <button
+        type="button"
         data-testid="sidebar-rail"
-        aria-hidden="true"
-        className="absolute inset-0 px-3 py-4 bg-sidebar border-r border-sidebar-border overflow-hidden"
+        aria-label="Abrir menu lateral"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="absolute inset-0 px-3 py-4 text-left bg-sidebar text-sidebar-foreground border-r border-sidebar-border overflow-hidden"
       >
         {rail}
-      </div>
+      </button>
       <motion.div
+        inert={!shown}
         initial={false}
         animate={{ x: shown ? "0%" : "-100%", opacity: shown ? 1 : 0 }}
         transition={{ duration: 0.2, ease: "easeOut" }}
