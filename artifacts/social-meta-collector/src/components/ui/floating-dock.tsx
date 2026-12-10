@@ -1,200 +1,135 @@
-"use client";
 /**
- * Note: Use position fixed according to your needs
- * Desktop navbar is better positioned at the bottom
- * Mobile navbar is better positioned at bottom right.
- **/
-
+ * Aceternity floating-dock (gratuito), adaptado à direção C: superfície
+ * chapada #111, sem desfoque, sem sombra e sem borda. Mantém a ampliação
+ * dos ícones que segue o ponteiro. Itens com `href` começando em "#" são
+ * âncoras da página; os demais usam o `Link` do wouter.
+ */
 import { cn } from "@/lib/utils";
-import { IconLayoutNavbarCollapse } from "@tabler/icons-react";
 import {
   AnimatePresence,
-  MotionValue,
+  type MotionValue,
   motion,
   useMotionValue,
+  useReducedMotion,
   useSpring,
   useTransform,
 } from "motion/react";
+import { useRef, useState, type ReactNode } from "react";
+import { Link } from "wouter";
 
-import { useRef, useState } from "react";
-
-export const FloatingDock = ({
-  items,
-  desktopClassName,
-  mobileClassName,
-}: {
-  items: { title: string; icon: React.ReactNode; href: string }[];
-  desktopClassName?: string;
-  mobileClassName?: string;
-}) => {
-  return (
-    <>
-      <FloatingDockDesktop items={items} className={desktopClassName} />
-      <FloatingDockMobile items={items} className={mobileClassName} />
-    </>
-  );
+export type DockItem = {
+  title: string;
+  icon: ReactNode;
+  href: string;
+  /** O item principal vira uma pílula azul com o texto visível. */
+  primary?: boolean;
 };
 
-const FloatingDockMobile = ({
+export function FloatingDock({
   items,
   className,
+  label = "Atalhos",
 }: {
-  items: { title: string; icon: React.ReactNode; href: string }[];
+  items: DockItem[];
   className?: string;
-}) => {
-  const [open, setOpen] = useState(false);
+  label?: string;
+}) {
+  const mouseX = useMotionValue(Infinity);
   return (
-    <div className={cn("relative block md:hidden", className)}>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            layoutId="nav"
-            className="absolute inset-x-0 bottom-full mb-2 flex flex-col gap-2"
-          >
-            {items.map((item, idx) => (
-              <motion.div
-                key={item.title}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                }}
-                exit={{
-                  opacity: 0,
-                  y: 10,
-                  transition: {
-                    delay: idx * 0.05,
-                  },
-                }}
-                transition={{ delay: (items.length - 1 - idx) * 0.05 }}
-              >
-                <a
-                  href={item.href}
-                  key={item.title}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-50 dark:bg-neutral-900"
-                >
-                  <div className="h-4 w-4">{item.icon}</div>
-                </a>
-              </motion.div>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <button
-        onClick={() => setOpen(!open)}
-        className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-50 dark:bg-neutral-800"
-      >
-        <IconLayoutNavbarCollapse className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
-      </button>
-    </div>
-  );
-};
-
-const FloatingDockDesktop = ({
-  items,
-  className,
-}: {
-  items: { title: string; icon: React.ReactNode; href: string }[];
-  className?: string;
-}) => {
-  let mouseX = useMotionValue(Infinity);
-  return (
-    <motion.div
+    <motion.nav
+      aria-label={label}
       onMouseMove={(e) => mouseX.set(e.pageX)}
       onMouseLeave={() => mouseX.set(Infinity)}
-      className={cn(
-        "mx-auto hidden h-16 items-end gap-4 rounded-2xl bg-gray-50 px-4 pb-3 md:flex dark:bg-neutral-900",
-        className,
-      )}
+      className={cn("flex h-16 items-end gap-3 rounded-full bg-[#111] px-3 pb-3", className)}
     >
       {items.map((item) => (
-        <IconContainer mouseX={mouseX} key={item.title} {...item} />
+        <DockIcon mouseX={mouseX} key={item.title} {...item} />
       ))}
-    </motion.div>
+    </motion.nav>
   );
-};
+}
 
-function IconContainer({
+function DockLink({
+  href,
+  title,
+  className,
+  children,
+  onFocus,
+  onBlur,
+}: {
+  href: string;
+  title: string;
+  className?: string;
+  children: ReactNode;
+  onFocus?: () => void;
+  onBlur?: () => void;
+}) {
+  const shared = { "aria-label": title, className, onFocus, onBlur };
+  return href.startsWith("#") ? (
+    <a href={href} {...shared}>
+      {children}
+    </a>
+  ) : (
+    <Link href={href} {...shared}>
+      {children}
+    </Link>
+  );
+}
+
+function DockIcon({
   mouseX,
   title,
   icon,
   href,
-}: {
-  mouseX: MotionValue;
-  title: string;
-  icon: React.ReactNode;
-  href: string;
-}) {
-  let ref = useRef<HTMLDivElement>(null);
+  primary,
+}: DockItem & { mouseX: MotionValue<number> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
 
-  let distance = useTransform(mouseX, (val) => {
-    let bounds = ref.current?.getBoundingClientRect() ?? { x: 0, width: 0 };
-
+  const distance = useTransform(mouseX, (val) => {
+    const bounds = ref.current?.getBoundingClientRect() ?? { x: 0, width: 0 };
     return val - bounds.x - bounds.width / 2;
   });
-
-  let widthTransform = useTransform(distance, [-150, 0, 150], [40, 80, 40]);
-  let heightTransform = useTransform(distance, [-150, 0, 150], [40, 80, 40]);
-
-  let widthTransformIcon = useTransform(distance, [-150, 0, 150], [20, 40, 20]);
-  let heightTransformIcon = useTransform(
-    distance,
-    [-150, 0, 150],
-    [20, 40, 20],
-  );
-
-  let width = useSpring(widthTransform, {
-    mass: 0.1,
-    stiffness: 150,
-    damping: 12,
-  });
-  let height = useSpring(heightTransform, {
-    mass: 0.1,
-    stiffness: 150,
-    damping: 12,
-  });
-
-  let widthIcon = useSpring(widthTransformIcon, {
-    mass: 0.1,
-    stiffness: 150,
-    damping: 12,
-  });
-  let heightIcon = useSpring(heightTransformIcon, {
-    mass: 0.1,
-    stiffness: 150,
-    damping: 12,
-  });
+  // A ampliação é feita com scale (só transform), ancorada na base do dock.
+  const scaleRaw = useTransform(distance, [-120, 0, 120], [1, reduce ? 1 : 1.35, 1]);
+  const scale = useSpring(scaleRaw, { mass: 0.1, stiffness: 150, damping: 12 });
 
   const [hovered, setHovered] = useState(false);
 
   return (
-    <a href={href}>
+    <DockLink
+      href={href}
+      title={title}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
+      className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#111]"
+    >
       <motion.div
         ref={ref}
-        style={{ width, height }}
+        style={{ scale, transformOrigin: "50% 100%" }}
+        whileTap={{ scale: 0.92 }}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        className="relative flex aspect-square items-center justify-center rounded-full bg-gray-200 dark:bg-neutral-800"
+        className={cn(
+          "relative flex h-10 items-center justify-center rounded-full text-white",
+          primary ? "bg-[#1a4be0] px-4 text-[16px] font-semibold" : "w-10 bg-[#262626]",
+        )}
       >
         <AnimatePresence>
-          {hovered && (
-            <motion.div
-              initial={{ opacity: 0, y: 10, x: "-50%" }}
+          {hovered && !primary && (
+            <motion.span
+              aria-hidden
+              initial={{ opacity: 0, y: 6, x: "-50%" }}
               animate={{ opacity: 1, y: 0, x: "-50%" }}
               exit={{ opacity: 0, y: 2, x: "-50%" }}
-              className="absolute -top-8 left-1/2 w-fit rounded-md border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs whitespace-pre text-neutral-700 dark:border-neutral-900 dark:bg-neutral-800 dark:text-white"
+              className="pointer-events-none absolute -top-10 left-1/2 w-fit whitespace-pre rounded-full bg-[#111] px-3 py-1 text-[16px] font-semibold text-white"
             >
               {title}
-            </motion.div>
+            </motion.span>
           )}
         </AnimatePresence>
-        <motion.div
-          style={{ width: widthIcon, height: heightIcon }}
-          className="flex items-center justify-center"
-        >
-          {icon}
-        </motion.div>
+        {primary ? title : <span className="flex size-5 items-center justify-center">{icon}</span>}
       </motion.div>
-    </a>
+    </DockLink>
   );
 }
