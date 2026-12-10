@@ -165,7 +165,7 @@ export function Features() {
 
   return (
     <section id="produto" aria-labelledby="produto-title" className="scroll-mt-16 bg-[#f4f4f4] text-[#111]">
-      <div className="mx-auto max-w-[1440px] px-5 py-28 md:px-8 lg:py-40">
+      <div className="@container mx-auto max-w-[1440px] px-5 py-28 md:px-8 lg:py-40">
         <motion.div
           variants={group}
           initial={reduce ? false : "hidden"}

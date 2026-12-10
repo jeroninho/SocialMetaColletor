@@ -141,7 +141,7 @@ export function Hero() {
       aria-labelledby="hero-title"
       className="relative overflow-x-clip bg-white text-[#111]"
     >
-      <div className="mx-auto max-w-[1440px] px-5 pb-28 pt-12 md:px-8 md:pb-24 md:pt-16 lg:pt-20">
+      <div className="@container mx-auto max-w-[1440px] px-5 pb-28 pt-12 md:px-8 md:pb-24 md:pt-16 lg:pt-20">
         <motion.h1
           id="hero-title"
           className={`display text-[clamp(44px,13.4vw,52px)] ${DISPLAY_MD} text-[#111]`}

@@ -38,7 +38,7 @@ export function SiteFooter() {
 
   return (
     <footer className="overflow-x-clip bg-[#111] text-white [--btn-focus:#ffffff]">
-      <div className="mx-auto max-w-[1440px] px-5 pb-32 pt-24 md:px-8 md:pb-10 lg:pt-32">
+      <div data-footer-inner className="@container mx-auto max-w-[1440px] px-5 pb-32 pt-24 md:px-8 md:pb-10 lg:pt-32">
         <motion.div {...reveal} className="flex flex-col gap-10 lg:flex-row lg:items-end lg:justify-between">
           <motion.p variants={part} className="max-w-[34ch] text-pretty text-[20px] leading-[1.4] text-white">
             Métricas de cinco redes, separadas por cliente. Quando a rede não informa, aparece um traço.

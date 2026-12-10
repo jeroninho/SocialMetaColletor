@@ -518,8 +518,12 @@ test.describe("Landing: contact and footer", () => {
     }
   });
 
-  for (const vp of [WIDTHS[0], WIDTHS[1], WIDTHS[2], PHONES[1]]) {
-    test(`the footer name runs the full width without overflow at ${vp.width}px`, async ({ page }) => {
+  const WIDE = [
+    { width: 1680, height: 1050 },
+    { width: 1920, height: 1080 },
+  ];
+  for (const vp of [WIDTHS[0], WIDTHS[1], WIDTHS[2], PHONES[1], ...WIDE]) {
+    test(`the footer name runs the full width of its column without overflow at ${vp.width}px`, async ({ page }) => {
       await page.setViewportSize(vp);
       await openLanding(page);
       await scrollThrough(page);
@@ -528,17 +532,168 @@ test.describe("Landing: contact and footer", () => {
         const range = document.createRange();
         range.selectNodeContents(el);
         const t = range.getBoundingClientRect();
-        return { text: el.textContent, left: t.left, right: t.right, width: t.width, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)) };
+        // A coluna do rodapé: o contêiner menos as margens laterais.
+        const inner = el.closest("[data-footer-inner]")!;
+        const ir = inner.getBoundingClientRect();
+        const cs = getComputedStyle(inner);
+        const colLeft = ir.left + parseFloat(cs.paddingLeft);
+        const colRight = ir.right - parseFloat(cs.paddingRight);
+        return {
+          text: el.textContent,
+          left: t.left,
+          right: t.right,
+          width: t.width,
+          colLeft,
+          colRight,
+          lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)),
+        };
       });
       expect(box.text).toBe("SocialMetaCollector");
       expect(box.lines).toBe(1);
-      expect(box.left).toBeGreaterThanOrEqual(0);
-      expect(box.right).toBeLessThanOrEqual(vp.width);
-      expect(box.width).toBeGreaterThanOrEqual(vp.width * 0.85);
+      // Nunca sai da coluna: nem cortado pela tela, nem entrando na margem.
+      expect(box.left).toBeGreaterThanOrEqual(box.colLeft - 1);
+      expect(box.right).toBeLessThanOrEqual(box.colRight + 1);
+      // E ocupa a coluna inteira (a folga é o tracking negativo da última letra).
+      expect(box.width).toBeGreaterThanOrEqual((box.colRight - box.colLeft) * 0.97);
       const sw = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(sw).toBeLessThanOrEqual(vp.width);
     });
   }
+
+  test("the footer name and the hero share one size, also on wide screens", async ({ page }) => {
+    for (const vp of [WIDTHS[0], ...WIDE]) {
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      const sizes = await page.evaluate(() => [
+        getComputedStyle(document.querySelector("h1")!).fontSize,
+        getComputedStyle(document.querySelector("[data-footer-name]")!).fontSize,
+      ]);
+      expect(sizes[0]).toBe(sizes[1]);
+    }
+  });
+
+  test("each contact field shows a visible 2px focus ring and a 3:1 boundary", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const form = page.locator("#contato form");
+    const lum = (rgb: string) => {
+      const [r, g, b] = rgb.match(/\d+/g)!.slice(0, 3).map((v) => {
+        const c = Number(v) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      }) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m) as [number, number];
+      return (x + 0.05) / (y + 0.05);
+    };
+    const ground = await page.locator("#contato").evaluate((el) => getComputedStyle(el).backgroundColor);
+    await form.getByLabel("Nome").focus();
+    await page.keyboard.press("Shift+Tab");
+    for (const name of ["Nome", "E-mail", "Mensagem"]) {
+      await page.keyboard.press("Tab");
+      const field = form.getByLabel(name);
+      await expect(field).toBeFocused();
+      const cs = await field.evaluate((el) => {
+        const c = getComputedStyle(el);
+        return { style: c.outlineStyle, width: c.outlineWidth, color: c.outlineColor, border: c.borderTopColor, borderWidth: c.borderTopWidth };
+      });
+      expect(cs.style).not.toBe("none");
+      expect(cs.width).toBe("2px");
+      expect(cs.color).toBe("rgb(17, 17, 17)");
+      // O contorno do campo, em repouso ou não, tem 3:1 com o fundo da seção.
+      expect(parseFloat(cs.borderWidth)).toBeGreaterThanOrEqual(1);
+      expect(ratio(cs.border, ground)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("the address is a visible, wrapping mailto fallback and the note never claims success", async ({ page }) => {
+    await page.addInitScript(() => {
+      document.addEventListener("click", (e) => {
+        if ((e.target as Element | null)?.closest?.("[data-testid=contact-mailto]")) e.preventDefault();
+      }, true);
+    });
+    await page.setViewportSize({ width: 360, height: 780 });
+    await openLanding(page);
+    const contato = page.locator("#contato");
+    const address = contato.getByRole("link", { name: "mateusjeronimoferreira@gmail.com" });
+    await address.scrollIntoViewIfNeeded();
+    await expect(address).toBeVisible();
+    await expect(address).toHaveAttribute("href", "mailto:mateusjeronimoferreira@gmail.com");
+    const right = await address.evaluate((el) => Math.max(...[...el.getClientRects()].map((r) => r.right)));
+    expect(right).toBeLessThanOrEqual(360);
+    await expect(contato).toContainText(/se ele não abrir/i);
+    const form = contato.locator("form");
+    await form.getByLabel("Nome").fill("Ana");
+    await form.getByLabel("E-mail").fill("ana@example.com");
+    await form.getByLabel("Mensagem").fill("Oi");
+    await form.locator("button[type=submit]").click();
+    await expect(contato).toContainText(/se o seu app de e-mail não abriu/i);
+    await expect(contato).not.toContainText(/abrimos|enviad|sucesso/i);
+    await expect(address).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
+
+  test("fitContactField and buildContactMailto keep the worst case under the mailto limit (unit)", async () => {
+    const m = await import("../../artifacts/social-meta-collector/src/lib/contact-mailto");
+    expect(m.MAILTO_MAX).toBeLessThanOrEqual(2000);
+    // Uma metade de emoji solta não derruba o encodeURIComponent.
+    expect(() => m.buildContactMailto({ nome: "\uD83D", email: "", mensagem: "x\uDE00" })).not.toThrow();
+    let input = { nome: "", email: "", mensagem: "" };
+    const put = (key: "nome" | "email" | "mensagem", text: string) => {
+      const capped = (input[key] + text).slice(0, m.FIELD_MAX[key]);
+      input = { ...input, [key]: m.fitContactField(input, key, capped) };
+    };
+    // O pior caso: 9 caracteres no link por caractere digitado ("€"), nome repetido no assunto e no corpo.
+    put("nome", "€".repeat(500));
+    put("email", "€".repeat(500));
+    put("mensagem", "€".repeat(5000));
+    expect(m.buildContactMailto(input).length).toBeLessThanOrEqual(m.MAILTO_MAX);
+    expect(input.mensagem.length).toBeGreaterThanOrEqual(90);
+    // Texto acentuado e emoji, colado de uma vez.
+    input = { nome: "José Conceição", email: "jose@example.com", mensagem: "" };
+    put("mensagem", "ação é ótimo 😀 ".repeat(400));
+    expect(m.buildContactMailto(input).length).toBeLessThanOrEqual(m.MAILTO_MAX);
+    expect(() => decodeURIComponent(m.buildContactMailto(input).split("body=")[1]!)).not.toThrow();
+    // Um texto comum ainda tem espaço de verdade.
+    input = { nome: "Ana", email: "ana@example.com", mensagem: "" };
+    put("mensagem", "Uma mensagem comum, com acentuação e espaços. ".repeat(100));
+    expect(input.mensagem.length).toBeGreaterThanOrEqual(900);
+    expect(m.buildContactMailto(input).length).toBeLessThanOrEqual(m.MAILTO_MAX);
+    // Inserir no meio corta só o trecho colado, não o resto do texto.
+    input = { nome: "Ana", email: "ana@example.com", mensagem: "começo fim" };
+    const next = "começo " + "€".repeat(1000) + "fim";
+    const fitted = m.fitContactField(input, "mensagem", next);
+    expect(fitted.startsWith("começo ")).toBe(true);
+    expect(fitted.endsWith("fim")).toBe(true);
+  });
+
+  test("in the browser, the worst-case href stays under 2000 and the textarea has maxLength", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const form = page.locator("#contato form");
+    const msg = form.getByLabel("Mensagem");
+    const max = Number(await msg.getAttribute("maxlength"));
+    expect(max).toBeGreaterThanOrEqual(1000);
+    expect(max).toBeLessThanOrEqual(1500);
+    await form.getByLabel("Nome").focus();
+    await page.keyboard.insertText("—".repeat(200));
+    await form.getByLabel("E-mail").focus();
+    await page.keyboard.insertText("ç".repeat(300));
+    await msg.focus();
+    await page.keyboard.insertText("€".repeat(3000));
+    const href = (await page.locator("[data-testid=contact-mailto]").getAttribute("href")) ?? "";
+    expect(href.length).toBeLessThanOrEqual(2000);
+    // Mesmo com nome e e-mail no pior caso, sobra espaço guardado para a mensagem.
+    expect((await msg.inputValue()).length).toBeGreaterThanOrEqual(90);
+    await expect(page.getByTestId("contact-left")).toBeVisible();
+    expect(await page.getByTestId("contact-left").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBe(16);
+    // Com texto comum, a dica mostra quanto ainda cabe.
+    await form.getByLabel("Nome").fill("Ana");
+    await form.getByLabel("E-mail").fill("ana@example.com");
+    await msg.fill("Olá");
+    await expect(page.getByTestId("contact-left")).toHaveText(/Ainda cabem cerca de \d+ caracteres\./);
+  });
 
   for (const vp of [...WIDTHS, PHONES[1]]) {
     test(`contact and footer titles fit in two lines, text is 16px+ in full ink, and the page keeps five sizes at ${vp.width}px`, async ({ page }) => {

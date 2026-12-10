@@ -1,7 +1,14 @@
 // Referência: Aceternity contact-with-dither-image (recriado, sem código Pro)
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { motion, useReducedMotion, useScroll, useTransform, type Variants } from "motion/react";
-import { buildContactMailto } from "@/lib/contact-mailto";
+import {
+  CONTACT_EMAIL,
+  FIELD_MAX,
+  buildContactMailto,
+  fitContactField,
+  mailtoSlack,
+  type ContactInput,
+} from "@/lib/contact-mailto";
 import { H2_SIZE } from "./type-scale";
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
@@ -143,9 +150,14 @@ function DitherDash({ reduce }: { reduce: boolean }) {
 
 /* -------------------------------------------------------------------- form */
 
+// Campo de formulário: fundo branco e contorno #6b6b6b (4.9:1 sobre o
+// #f4f4f4 e 5.3:1 sobre o branco, acima dos 3:1 da WCAG 1.4.11). Linhas são
+// permitidas em campos de formulário. No foco pelo teclado, um anel de 2px
+// em #111 por fora do contorno.
 const FIELD =
-  "block w-full bg-white text-[16px] leading-[1.4] text-[#111] outline-none transition-[outline-color] duration-150 " +
-  "outline-2 outline-offset-2 outline-transparent hover:outline-[#111]/20 focus-visible:outline-[#111]";
+  "block w-full border border-[#6b6b6b] bg-white text-[16px] leading-[1.4] text-[#111] " +
+  "transition-[border-color] duration-150 hover:border-[#111] " +
+  "outline-solid outline-2 outline-offset-2 outline-transparent focus-visible:outline-[#111]";
 
 function Field({
   id,
@@ -166,14 +178,39 @@ function Field({
   );
 }
 
+// Um texto comum em português custa cerca de 1,5 caractere no link (espaço
+// vira %20, acento vira %C3%A9), daí a estimativa "cerca de".
+const TYPICAL_COST = 1.5;
+
+/** O endereço visível, para quem não tem app de e-mail: sempre um mailto real. */
+function Address() {
+  return (
+    <a
+      href={`mailto:${CONTACT_EMAIL}`}
+      className="font-semibold text-[#1a4be0] underline decoration-[0.07em] underline-offset-[0.2em] [overflow-wrap:anywhere] transition-colors hover:text-[#111] focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#111]"
+    >
+      {CONTACT_EMAIL}
+    </a>
+  );
+}
+
 export function Contact() {
   const reduce = useReducedMotion() ?? false;
-  const [nome, setNome] = useState("");
-  const [email, setEmail] = useState("");
-  const [mensagem, setMensagem] = useState("");
-  const [opened, setOpened] = useState(false);
+  const [fields, setFields] = useState<ContactInput>({ nome: "", email: "", mensagem: "" });
+  const [tried, setTried] = useState(false);
   const mailto = useRef<HTMLAnchorElement>(null);
-  const href = buildContactMailto({ nome, email, mensagem });
+  const href = buildContactMailto(fields);
+
+  // Nenhuma edição leva o link além do teto que o Windows e o Outlook aceitam.
+  const edit = (key: keyof ContactInput) => (e: { target: { value: string } }) => {
+    const value = e.target.value;
+    setFields((prev) => ({ ...prev, [key]: fitContactField(prev, key, value) }));
+  };
+
+  const left = Math.max(
+    0,
+    Math.min(FIELD_MAX.mensagem - fields.mensagem.length, Math.floor(mailtoSlack(fields) / TYPICAL_COST)),
+  );
 
   const reveal = {
     variants: group,
@@ -187,14 +224,14 @@ export function Contact() {
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     mailto.current?.click();
-    setOpened(true);
+    setTried(true);
   };
 
   return (
     <section id="contato" aria-labelledby="contato-title" className="scroll-mt-16 bg-[#f4f4f4] text-[#111]">
       <motion.div
         {...reveal}
-        className="mx-auto grid max-w-[1440px] grid-cols-1 px-5 pb-28 pt-24 md:px-8 lg:grid-cols-12 lg:gap-x-6 lg:pb-40 lg:pt-32"
+        className="@container mx-auto grid max-w-[1440px] grid-cols-1 px-5 pb-28 pt-24 md:px-8 lg:grid-cols-12 lg:gap-x-6 lg:pb-40 lg:pt-32"
       >
         <div className="lg:col-span-6 lg:row-start-1">
           <motion.h2 variants={part} id="contato-title" className={`display ${H2_SIZE} text-[#111]`}>
@@ -225,8 +262,9 @@ export function Contact() {
               type="text"
               autoComplete="name"
               required
-              value={nome}
-              onChange={(e) => setNome(e.target.value)}
+              maxLength={FIELD_MAX.nome}
+              value={fields.nome}
+              onChange={edit("nome")}
               className={`${FIELD} h-14 rounded-full px-6`}
             />
           </Field>
@@ -238,9 +276,10 @@ export function Contact() {
               autoComplete="email"
               inputMode="email"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={`${FIELD} h-14 rounded-full px-6 [overflow-wrap:anywhere]`}
+              maxLength={FIELD_MAX.email}
+              value={fields.email}
+              onChange={edit("email")}
+              className={`${FIELD} h-14 rounded-full px-6`}
             />
           </Field>
           <Field id="contato-mensagem" label="Mensagem">
@@ -249,10 +288,17 @@ export function Contact() {
               name="mensagem"
               required
               rows={5}
-              value={mensagem}
-              onChange={(e) => setMensagem(e.target.value)}
+              maxLength={FIELD_MAX.mensagem}
+              aria-describedby="contato-mensagem-limite"
+              value={fields.mensagem}
+              onChange={edit("mensagem")}
               className={`${FIELD} min-h-[160px] resize-y rounded-[28px] px-6 py-4`}
             />
+            <p id="contato-mensagem-limite" data-testid="contact-left" className="mt-2 text-[16px] leading-[1.4] text-[#111]">
+              {left > 0
+                ? `Ainda cabem cerca de ${left} caracteres.`
+                : "A mensagem chegou ao limite que o app de e-mail aceita."}
+            </p>
           </Field>
 
           <motion.div variants={part} className="mt-2 flex flex-col items-start gap-4">
@@ -260,9 +306,16 @@ export function Contact() {
               Abrir no app de e-mail
             </button>
             <p aria-live="polite" className="max-w-[48ch] text-pretty text-[16px] leading-[1.4] text-[#111]">
-              {opened
-                ? "Abrimos o seu app de e-mail com a mensagem pronta. Confira e envie por lá."
-                : "O botão abre o seu app de e-mail com nome, e-mail e mensagem já preenchidos. Este site não guarda o que você escreve."}
+              {tried ? (
+                <>
+                  Se o seu app de e-mail não abriu, escreva direto para <Address />.
+                </>
+              ) : (
+                <>
+                  O botão abre o seu app de e-mail com tudo preenchido. Se ele não abrir, escreva para{" "}
+                  <Address />.
+                </>
+              )}
             </p>
             {/* O destino real do envio, sempre em sincronia com os campos. */}
             <a ref={mailto} data-testid="contact-mailto" href={href} hidden tabIndex={-1}>

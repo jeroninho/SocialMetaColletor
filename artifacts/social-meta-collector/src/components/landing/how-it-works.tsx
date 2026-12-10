@@ -63,7 +63,7 @@ export function HowItWorks() {
       aria-labelledby="como-funciona-title"
       className="scroll-mt-16 bg-white text-[#111]"
     >
-      <div className="mx-auto max-w-[1440px] px-5 pb-28 pt-24 md:px-8 lg:pb-40 lg:pt-32">
+      <div className="@container mx-auto max-w-[1440px] px-5 pb-28 pt-24 md:px-8 lg:pb-40 lg:pt-32">
         <motion.div {...reveal} className="lg:grid lg:grid-cols-12 lg:gap-x-6">
           <motion.h2
             variants={part}
