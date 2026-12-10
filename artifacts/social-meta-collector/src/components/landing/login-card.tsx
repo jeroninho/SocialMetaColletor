@@ -73,6 +73,7 @@ export function LoginCard(p: LoginCardProps) {
               key={m}
               type="button"
               data-testid={`tab-${m}`}
+              aria-pressed={p.mode === m}
               onClick={() => p.onModeChange(m)}
               className={`flex-1 h-10 rounded-full text-[16px] font-medium focus-visible:outline-2 focus-visible:outline-primary ${
                 p.mode === m ? "bg-primary text-primary-foreground" : "text-foreground"

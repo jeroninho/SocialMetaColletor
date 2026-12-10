@@ -95,4 +95,12 @@ test.describe("Auth UI flow", () => {
     await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
     expect(new URL(page.url()).pathname).toBe("/dashboard");
   });
+
+  test("login submit label is 16px and active tab is aria-pressed", async ({ page }) => {
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    const fs = await page.locator(submitButton).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(fs).toBe("16px");
+    await expect(page.locator(tabLogin)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(tabRegister)).toHaveAttribute("aria-pressed", "false");
+  });
 });

@@ -56,7 +56,7 @@ function Brand() {
         <span className="w-6 h-6 rounded-sm bg-foreground flex items-center justify-center flex-shrink-0">
           <span className="block w-2 h-2 bg-background rounded-[1px]" />
         </span>
-        <span className="text-[15px] font-semibold tracking-tight whitespace-pre">MetaCollector</span>
+        <span className="text-[15px] font-semibold tracking-tight whitespace-pre">SocialMetaCollector</span>
       </span>
     </Link>
   );

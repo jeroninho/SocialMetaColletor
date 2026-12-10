@@ -172,7 +172,7 @@ export default function LoginPage() {
           <span className="inline-flex items-center gap-2.5 cursor-pointer select-none">
             <span className="motif h-2.5 w-6" aria-hidden />
             <span className="text-[16px] text-foreground font-semibold" style={{ letterSpacing: "-0.02em" }}>
-              MetaCollector
+              SocialMetaCollector
             </span>
           </span>
         </Link>

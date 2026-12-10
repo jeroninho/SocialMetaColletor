@@ -325,7 +325,7 @@
     background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));
     font-family: var(--app-font-sans);
-    font-size: 0.9375rem;
+    font-size: 16px;
     font-weight: 500;
     border: 1px solid hsl(var(--primary));
     cursor: pointer;
