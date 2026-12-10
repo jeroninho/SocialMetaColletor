@@ -26,8 +26,9 @@ for (const theme of THEMES) {
         for (const route of ROUTES) {
           await page.goto(route.path);
           await expect(page.locator("h1:visible, h2:visible").first()).toBeVisible({ timeout: 15_000 });
+          // Loading skeletons must be gone before measuring: a real assertion, not a swallowed wait.
           await page.waitForLoadState("networkidle");
-          await page.waitForFunction(() => document.querySelectorAll(".animate-pulse").length === 0, undefined, { timeout: 10_000 }).catch(() => {});
+          await expect(page.locator(".animate-pulse")).toHaveCount(0, { timeout: 15_000 });
           await page.evaluate(() => document.fonts.load("600 16px 'Schibsted Grotesk'"));
           await page.evaluate(() => document.fonts.ready);
           expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(theme === "dark");
@@ -87,7 +88,16 @@ for (const theme of THEMES) {
   });
 }
 
-test("landing keeps a white document background in dark theme and restores it on client-side navigation", async ({ page }) => {
+test("landing and login keep a white document background in dark theme and restore it on client-side navigation", async ({
+  page,
+  apiBaseUrl,
+}) => {
+  test.setTimeout(60_000);
+  // Register through the API only (no token in storage), then sign in through the form.
+  const user = makeTestUser(`visual-bg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const reg = await page.request.post(`${apiBaseUrl}/api/auth/register`, { data: user });
+  expect([200, 201]).toContain(reg.status());
+
   await page.addInitScript(() => window.localStorage.setItem("smc-theme", "dark"));
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
@@ -98,14 +108,26 @@ test("landing keeps a white document background in dark theme and restores it on
       inline: document.documentElement.style.backgroundColor,
     }));
   expect((await bgs()).html).toBe("rgb(255, 255, 255)");
-  // Client-side navigation (no reload): the unmount cleanup must restore the app theme.
+  // Client-side navigation (no reload) from the landing to the login: still white.
   await page.evaluate(() => {
     (window as unknown as { __noReload: boolean }).__noReload = true;
   });
   await page.getByRole("link", { name: "Entrar" }).first().click();
   await expect(page.getByRole("heading", { name: /Bem-vindo de volta/i })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
+  const onLogin = await bgs();
+  expect(onLogin.html).toBe("rgb(255, 255, 255)");
+  expect(onLogin.inline).toBe("rgb(255, 255, 255)");
+
+  // Sign in: the login navigates client-side into the app, whose dark theme must come back.
+  await page.getByPlaceholder(/seu@email\.com/i).fill(user.email);
+  await page.locator("input[type='password']").fill(user.senha);
+  await page.locator("[data-testid='button-submit']").click();
+  await page.waitForURL(/\/dashboard/);
+  expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
   const after = await bgs();
   expect(after.inline).toBe("");
+  expect(after.html).not.toBe("rgb(255, 255, 255)");
   expect(after.body).toBe("rgb(17, 17, 17)");
 });

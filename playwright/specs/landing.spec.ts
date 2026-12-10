@@ -117,6 +117,19 @@ test.describe("Landing: nav, hero and motif", () => {
     });
   }
 
+  test("the nav hover pill follows focus and clears when focus leaves the list", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    await page.mouse.move(700, 600); // pointer away from the bar
+    const nav = page.getByRole("navigation", { name: "Principal" });
+    const pill = nav.locator("li > span[aria-hidden]");
+    await nav.getByRole("link", { name: "Contato", exact: true }).focus();
+    await expect(pill).toHaveCount(1);
+    await page.keyboard.press("Tab"); // past the list, onto "Entrar"
+    await expect(nav.getByRole("link", { name: "Entrar", exact: true })).toBeFocused();
+    await expect(pill).toHaveCount(0);
+  });
+
   test("primary buttons show a visible focus ring on white and on the #111 bar", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openLanding(page);
@@ -146,8 +159,8 @@ test.describe("Landing: nav, hero and motif", () => {
       await page.setViewportSize(vp);
       await openLanding(page);
       await page.mouse.move(0, 0);
-      await page.waitForTimeout(1200);
-      const offenders = await page.evaluate(() => {
+      // Poll until hover/entry transitions settle instead of sleeping a fixed time.
+      const offenders = () => page.evaluate(() => {
         const out: string[] = [];
         for (const el of document.querySelectorAll("body *")) {
           if (el.closest("[data-ui]")) continue;
@@ -158,7 +171,7 @@ test.describe("Landing: nav, hero and motif", () => {
         }
         return out;
       });
-      expect(offenders).toEqual([]);
+      await expect.poll(offenders, { timeout: 5_000 }).toEqual([]);
     });
   }
 });
@@ -174,6 +187,15 @@ async function scrollThrough(page: Page) {
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
     await new Promise((r) => setTimeout(r, 1200));
   });
+}
+
+/** Rola para baixo com a roda, esperando cada passo mover a página (sem pausas fixas). */
+async function wheelDown(page: Page, steps = 6, dy = 400) {
+  for (let i = 0; i < steps; i++) {
+    const before = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, dy);
+    await page.waitForFunction((b) => window.scrollY > b, before);
+  }
 }
 
 const FEATURES = [
@@ -342,10 +364,7 @@ test.describe("Landing: features, how it works and the band", () => {
     const nav = page.getByRole("navigation", { name: "Atalhos" });
     await expect(dock).toHaveAttribute("data-state", "shown");
     await expect(nav).toBeVisible();
-    for (let i = 0; i < 6; i++) {
-      await page.mouse.wheel(0, 400);
-      await page.waitForTimeout(80);
-    }
+    await wheelDown(page);
     await expect(dock).toHaveAttribute("data-state", "hidden");
     await expect(dock).toHaveAttribute("inert", "");
     await expect(nav).toBeHidden();
@@ -361,10 +380,7 @@ test.describe("Landing: features, how it works and the band", () => {
   test("the mobile dock is visible again at the very end of the page", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openLanding(page);
-    for (let i = 0; i < 6; i++) {
-      await page.mouse.wheel(0, 400);
-      await page.waitForTimeout(80);
-    }
+    await wheelDown(page);
     await expect(page.locator("[data-dock]")).toHaveAttribute("data-state", "hidden");
     await page.mouse.wheel(0, 20000);
     await expect(page.locator("[data-dock]")).toHaveAttribute("data-state", "shown");
@@ -376,10 +392,7 @@ test.describe("Landing: features, how it works and the band", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openLanding(page);
     const dock = page.locator("[data-dock]");
-    for (let i = 0; i < 6; i++) {
-      await page.mouse.wheel(0, 400);
-      await page.waitForTimeout(80);
-    }
+    await wheelDown(page);
     await expect(dock).toHaveAttribute("data-state", "hidden");
     const t = await dock.evaluate((el) => getComputedStyle(el).transform);
     expect(t === "none" || /matrix\(1, 0, 0, 1, 0, 0\)/.test(t)).toBe(true);
@@ -772,7 +785,15 @@ test.describe("Landing: contact and footer", () => {
     await scrollThrough(page);
     await page.mouse.wheel(0, 20000);
     await expect(page.locator("[data-dock]")).toHaveAttribute("data-state", "shown");
-    await page.waitForTimeout(500);
+    // Wait for the dock's return travel to finish (transform back to identity, fully opaque).
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const cs = getComputedStyle(document.querySelector("[data-dock]")!);
+          return { opacity: cs.opacity, at: cs.transform === "none" || cs.transform === "matrix(1, 0, 0, 1, 0, 0)" };
+        }),
+      )
+      .toEqual({ opacity: "1", at: true });
     const hit = await page.evaluate(() => {
       const dock = document.querySelector("[data-dock] nav")!.getBoundingClientRect();
       const footer = document.querySelector("footer")!;
