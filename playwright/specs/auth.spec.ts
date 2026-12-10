@@ -73,4 +73,26 @@ test.describe("Auth UI flow", () => {
     const stored = await page.evaluate(() => window.localStorage.getItem("smc_token"));
     expect(stored).toBeNull();
   });
+
+  test("/login?mode=register shows Seu nome without clicking the tab", async ({ page }) => {
+    await page.goto("/login?mode=register", { waitUntil: "domcontentloaded" });
+    await expect(page.getByPlaceholder(/Seu nome/i)).toBeVisible();
+  });
+
+  test("/login has no Apple button or text", async ({ page }) => {
+    await page.goto("/login", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading", { name: /Bem-vindo de volta/i })).toBeVisible();
+    await expect(page.getByText(/apple/i)).toHaveCount(0);
+  });
+
+  test("register with unsafe next=//evil.com lands on /dashboard", async ({ page }) => {
+    const user = makeTestUser(`ui-evil-${Date.now()}`);
+    await page.goto("/login?mode=register&next=//evil.com", { waitUntil: "domcontentloaded" });
+    await page.getByPlaceholder(/Seu nome/i).fill(user.nome);
+    await page.getByPlaceholder(/seu@email\.com/i).fill(user.email);
+    await page.locator("input[type='password']").fill(user.senha);
+    await page.locator(submitButton).click();
+    await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
+    expect(new URL(page.url()).pathname).toBe("/dashboard");
+  });
 });
