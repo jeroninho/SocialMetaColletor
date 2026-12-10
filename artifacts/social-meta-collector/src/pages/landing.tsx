@@ -54,6 +54,7 @@ function PendingSection({
 const LIGHT_ACCENT = {
   "--primary": "225.15 79.2% 49.02%",
   "--primary-foreground": "0 0% 100%",
+  "--btn-focus": "#111111",
 } as CSSProperties;
 
 export default function LandingPage() {
@@ -76,7 +77,7 @@ export default function LandingPage() {
             Escreva para{" "}
             <a
               href="mailto:mateusjeronimoferreira@gmail.com?subject=Contato%20pelo%20SocialMetaCollector"
-              className="font-semibold text-[#1a4be0] underline underline-offset-4"
+              className="font-semibold text-[#1a4be0] underline underline-offset-4 [overflow-wrap:anywhere]"
             >
               mateusjeronimoferreira@gmail.com
             </a>

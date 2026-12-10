@@ -37,7 +37,7 @@ export function SiteNav() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#111] text-white">
+      <header className="sticky top-0 z-40 bg-[#111] text-white [--btn-focus:#ffffff]">
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-6 px-5 md:px-8">
           <Wordmark />
           <nav aria-label="Principal" className="hidden items-center gap-2 md:flex">

@@ -5,6 +5,10 @@ const WIDTHS = [
   { width: 768, height: 1024 },
   { width: 390, height: 844 },
 ];
+const PHONES = [
+  { width: 375, height: 812 },
+  { width: 360, height: 780 },
+];
 
 async function openLanding(page: Page) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -13,7 +17,7 @@ async function openLanding(page: Page) {
 }
 
 test.describe("Landing: nav, hero and motif", () => {
-  for (const vp of WIDTHS) {
+  for (const vp of [...WIDTHS, ...PHONES]) {
     test(`h1 fits in two lines at ${vp.width}px`, async ({ page }) => {
       await page.setViewportSize(vp);
       await openLanding(page);
@@ -22,9 +26,9 @@ test.describe("Landing: nav, hero and motif", () => {
         return el.getBoundingClientRect().height / lh;
       });
       expect(lines).toBeLessThanOrEqual(2.02);
-      if (vp.width === 390) {
+      if (vp.width <= 390) {
         const sw = await page.evaluate(() => document.documentElement.scrollWidth);
-        expect(sw).toBeLessThanOrEqual(390);
+        expect(sw).toBeLessThanOrEqual(vp.width);
       }
     });
   }
@@ -85,27 +89,56 @@ test.describe("Landing: nav, hero and motif", () => {
     expect(bg).toBe("rgb(26, 75, 224)");
   });
 
-  test("with reduced motion every section and the h1 are fully opaque after scrolling", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const vp of [WIDTHS[0], WIDTHS[2]]) {
+    test(`with reduced motion nothing under main is transparent after scrolling (${vp.width}px)`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      await page.evaluate(async () => {
+        const step = Math.max(200, Math.floor(window.innerHeight / 2));
+        for (let y = 0; y <= document.documentElement.scrollHeight; y += step) {
+          window.scrollTo({ top: y, behavior: "instant" });
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+        await new Promise((r) => setTimeout(r, 150));
+      });
+      const report = await page.evaluate(() => {
+        const els = [...document.querySelectorAll("main, main *")];
+        const ui = document.querySelectorAll("main [data-ui]").length;
+        const notOpaque = els
+          .filter((el) => getComputedStyle(el).opacity !== "1")
+          .map((el) => `${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 50)} = ${getComputedStyle(el).opacity}`);
+        return { count: els.length, ui, sections: document.querySelectorAll("main section").length, notOpaque };
+      });
+      expect(report.sections).toBeGreaterThanOrEqual(4);
+      expect(report.ui).toBeGreaterThanOrEqual(2);
+      expect(report.notOpaque).toEqual([]);
+    });
+  }
+
+  test("primary buttons show a visible focus ring on white and on the #111 bar", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openLanding(page);
-    await page.evaluate(async () => {
-      const step = Math.max(200, Math.floor(window.innerHeight / 2));
-      for (let y = 0; y <= document.documentElement.scrollHeight; y += step) {
-        window.scrollTo(0, y);
-        await new Promise((r) => setTimeout(r, 30));
-      }
-      window.scrollTo(0, document.documentElement.scrollHeight);
-      await new Promise((r) => setTimeout(r, 100));
-    });
-    const opacities = await page.evaluate(() =>
-      [...document.querySelectorAll("section, h1")].map((el) => ({
-        tag: el.tagName + (el.id ? `#${el.id}` : ""),
-        opacity: getComputedStyle(el).opacity,
-      })),
-    );
-    expect(opacities.length).toBeGreaterThan(3);
-    for (const o of opacities) expect(o, o.tag).toMatchObject({ opacity: "1" });
+    const ring = async (name: string, scope: ReturnType<Page["locator"]>) => {
+      const link = scope.getByRole("link", { name, exact: true });
+      const rest = await link.evaluate((el) => getComputedStyle(el).outlineStyle);
+      await link.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(link).toBeFocused();
+      const focused = await link.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { style: cs.outlineStyle, width: cs.outlineWidth, color: cs.outlineColor };
+      });
+      return { rest, focused };
+    };
+    const onWhite = await ring("Criar conta", page.locator("main"));
+    expect(onWhite.rest).toBe("none");
+    expect(onWhite.focused).toEqual({ style: "solid", width: "2px", color: "rgb(17, 17, 17)" });
+    const onBar = await ring("Entrar", page.getByRole("navigation", { name: "Principal" }));
+    expect(onBar.rest).toBe("none");
+    expect(onBar.focused).toEqual({ style: "solid", width: "2px", color: "rgb(255, 255, 255)" });
   });
 
   for (const vp of [WIDTHS[0], WIDTHS[2]]) {

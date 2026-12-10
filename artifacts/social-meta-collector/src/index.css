@@ -334,6 +334,12 @@
   }
   .btn-primary:hover { background: hsl(var(--primary) / 0.88); border-color: hsl(var(--primary) / 0.88); }
   .btn-primary:active { transform: scale(0.985); }
+  /* Focus ring only on keyboard focus: ink on light grounds, white on dark
+     ones (a dark container sets --btn-focus: #fff). */
+  .btn-primary:focus-visible {
+    outline: 2px solid var(--btn-focus, hsl(var(--foreground)));
+    outline-offset: 3px;
+  }
   .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
   /* Outline button — hairline */
