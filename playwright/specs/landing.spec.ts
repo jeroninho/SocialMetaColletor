@@ -658,7 +658,8 @@ test.describe("Landing: contact and footer", () => {
     // Um texto comum ainda tem espaço de verdade.
     input = { nome: "Ana", email: "ana@example.com", mensagem: "" };
     put("mensagem", "Uma mensagem comum, com acentuação e espaços. ".repeat(100));
-    expect(input.mensagem.length).toBeGreaterThanOrEqual(900);
+    // Cerca de 1,6 caractere no link por caractere deste texto, com 400 guardados para nome e e-mail.
+    expect(input.mensagem.length).toBeGreaterThanOrEqual(850);
     expect(m.buildContactMailto(input).length).toBeLessThanOrEqual(m.MAILTO_MAX);
     // Inserir no meio corta só o trecho colado, não o resto do texto.
     input = { nome: "Ana", email: "ana@example.com", mensagem: "começo fim" };
@@ -666,6 +667,41 @@ test.describe("Landing: contact and footer", () => {
     const fitted = m.fitContactField(input, "mensagem", next);
     expect(fitted.startsWith("começo ")).toBe(true);
     expect(fitted.endsWith("fim")).toBe(true);
+  });
+
+  test("a message filled to the cap first still leaves room to type a normal name and e-mail", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const form = page.locator("#contato form");
+    const msg = form.getByLabel("Mensagem");
+    await msg.focus();
+    await page.keyboard.insertText("Uma mensagem comum, com acentuação e espaços. ".repeat(100));
+    // A mensagem chegou ao teto dela: o link já está a poucos caracteres de 2000 menos a reserva de nome e e-mail.
+    expect((await msg.inputValue()).length).toBeGreaterThan(500);
+    const atCap = (await page.locator("[data-testid=contact-mailto]").getAttribute("href")) ?? "";
+    expect(atCap.length).toBeGreaterThanOrEqual(2000 - 400 - 12);
+    await form.getByLabel("Nome").pressSequentially("José da Conceição");
+    await form.getByLabel("E-mail").pressSequentially("jose.conceicao@example.com");
+    await expect(form.getByLabel("Nome")).toHaveValue("José da Conceição");
+    await expect(form.getByLabel("E-mail")).toHaveValue("jose.conceicao@example.com");
+    const href = (await page.locator("[data-testid=contact-mailto]").getAttribute("href")) ?? "";
+    expect(href.length).toBeLessThanOrEqual(2000);
+    expect(decodeURIComponent(href.split("body=")[1]!)).toContain("Nome: José da Conceição\nE-mail: jose.conceicao@example.com");
+  });
+
+  test("message-first worst case: long name and e-mail at their maxLength still fit after a full message (unit)", async () => {
+    const m = await import("../../artifacts/social-meta-collector/src/lib/contact-mailto");
+    let input = { nome: "", email: "", mensagem: "" };
+    const put = (key: "nome" | "email" | "mensagem", text: string) => {
+      const capped = (input[key] + text).slice(0, m.FIELD_MAX[key]);
+      input = { ...input, [key]: m.fitContactField(input, key, capped) };
+    };
+    put("mensagem", "ação é ótimo 😀 ".repeat(400));
+    put("nome", "Maria Aparecida dos Santos Conceição Ferreira de Albuquerque");
+    put("email", "maria.aparecida.dos.santos.conceicao.ferreira@empresa-exemplo.com.br");
+    expect(input.nome).toBe("Maria Aparecida dos Santos Conceição Ferreira de Albuquerque");
+    expect(input.email).toBe("maria.aparecida.dos.santos.conceicao.ferreira@empresa-exemplo.com.br");
+    expect(m.buildContactMailto(input).length).toBeLessThanOrEqual(m.MAILTO_MAX);
   });
 
   test("in the browser, the worst-case href stays under 2000 and the textarea has maxLength", async ({ page }) => {

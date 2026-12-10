@@ -6,7 +6,7 @@ import {
   FIELD_MAX,
   buildContactMailto,
   fitContactField,
-  mailtoSlack,
+  messageRoom,
   type ContactInput,
 } from "@/lib/contact-mailto";
 import { H2_SIZE } from "./type-scale";
@@ -209,7 +209,7 @@ export function Contact() {
 
   const left = Math.max(
     0,
-    Math.min(FIELD_MAX.mensagem - fields.mensagem.length, Math.floor(mailtoSlack(fields) / TYPICAL_COST)),
+    Math.min(FIELD_MAX.mensagem - fields.mensagem.length, Math.floor(messageRoom(fields) / TYPICAL_COST)),
   );
 
   const reveal = {

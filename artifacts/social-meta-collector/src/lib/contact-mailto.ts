@@ -8,10 +8,17 @@ export const CONTACT_EMAIL = "mateusjeronimoferreira@gmail.com";
 export const MAILTO_MAX = 2000;
 
 /**
- * Parte do link guardada para a mensagem: nome e e-mail, por mais longos ou
- * cheios de símbolos que sejam, nunca ocupam mais que MAILTO_MAX menos isto.
+ * O link se divide em duas partes que nunca disputam espaço:
+ * - nome e e-mail podem ocupar até NAME_EMAIL_RESERVE caracteres codificados
+ *   (o nome conta duas vezes, no assunto e no corpo). Cabe com folga um nome
+ *   longo com acentos e um e-mail longo; nome de 80 letras e e-mail de 120
+ *   somam cerca de 330;
+ * - a mensagem fica com o resto: MAILTO_MAX menos a reserva e o texto fixo.
+ * Como a codificação é caractere a caractere, o tamanho do link é a soma das
+ * partes, e respeitar as duas garante o total. Escrever a mensagem primeiro
+ * nunca impede de preencher nome e e-mail depois, e vice-versa.
  */
-export const MESSAGE_RESERVE = 900;
+export const NAME_EMAIL_RESERVE = 400;
 
 /** Tetos de cada campo, em caracteres (o atributo maxLength). */
 export const FIELD_MAX = { nome: 80, email: 120, mensagem: 1500 } as const;
@@ -34,9 +41,18 @@ export function buildContactMailto({ nome, email, mensagem }: ContactInput): str
   return `mailto:${CONTACT_EMAIL}?subject=${encode(subject)}&body=${encode(body)}`;
 }
 
-/** Quanto o link ainda pode crescer, em caracteres já codificados. */
-export function mailtoSlack(input: ContactInput): number {
-  return MAILTO_MAX - buildContactMailto(input).length;
+const EMPTY: ContactInput = { nome: "", email: "", mensagem: "" };
+const baseLength = () => buildContactMailto(EMPTY).length;
+
+/** Quanto a mensagem ainda pode crescer, em caracteres já codificados. */
+export function messageRoom(input: ContactInput): number {
+  const used = buildContactMailto({ ...EMPTY, mensagem: input.mensagem }).length;
+  return MAILTO_MAX - NAME_EMAIL_RESERVE - used;
+}
+
+/** Quanto nome e e-mail ocupam no link, em caracteres codificados. */
+function nameEmailCost(input: ContactInput): number {
+  return buildContactMailto({ ...input, mensagem: "" }).length - baseLength();
 }
 
 /**
@@ -49,9 +65,8 @@ export function mailtoSlack(input: ContactInput): number {
 export function fitContactField(prev: ContactInput, key: keyof ContactInput, next: string): string {
   const fits = (v: string) => {
     const candidate = { ...prev, [key]: v };
-    if (buildContactMailto(candidate).length > MAILTO_MAX) return false;
-    // Nome e e-mail não podem comer o espaço guardado para a mensagem.
-    return key === "mensagem" || buildContactMailto({ ...candidate, mensagem: "" }).length <= MAILTO_MAX - MESSAGE_RESERVE;
+    const partOk = key === "mensagem" ? messageRoom(candidate) >= 0 : nameEmailCost(candidate) <= NAME_EMAIL_RESERVE;
+    return partOk && buildContactMailto(candidate).length <= MAILTO_MAX;
   };
   if (fits(next)) return next;
   const old = prev[key];
