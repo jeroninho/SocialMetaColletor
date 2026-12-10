@@ -53,3 +53,7 @@ artifacts/*/coverage/
 .env
 .env.*
 !.env.example
+
+# local tooling
+.superpowers/
+.taste-skill/

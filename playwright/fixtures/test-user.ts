@@ -9,7 +9,7 @@ export interface TestUser {
 
 export function makeTestUser(suffix: string | number = Date.now()): TestUser {
   return {
-    email: `e2e+${suffix}@playwright.test`,
+    email: `e2e+${suffix}@example.test`,
     nome: `Playwright User ${suffix}`,
     senha: "playwright-pw-1234",
   };

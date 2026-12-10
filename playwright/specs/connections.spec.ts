@@ -72,7 +72,7 @@ test.describe("Connections page UI", () => {
     await expect(page.getByTestId("alert-youtube-reconnect")).toHaveCount(0);
   });
 
-  test("needsReconnect=true renders the reconnect banner and Reconectar button", async ({ page, registerAndLogin }) => {
+  test("needsReconnect=true shows the reconnect notice and Reconectar button", async ({ page, registerAndLogin }) => {
     await registerAndLogin(page);
     await page.route(STATUS_RE, (route) =>
       route.fulfill({
@@ -94,14 +94,14 @@ test.describe("Connections page UI", () => {
 
     await page.goto("/connections", { waitUntil: "domcontentloaded" });
 
-    const badge = page.getByTestId("badge-youtube-status");
-    await expect(badge).toContainText(/Reconex[aã]o necess[áa]ria/i, { timeout: 10_000 });
+    const card = page.getByTestId("card-platform-youtube");
+    await expect(card).toContainText(/Reconexão necessária/i, { timeout: 10_000 });
+    // No CONECTADO badge while a reconnect is required.
+    await expect(page.getByTestId("badge-youtube-status")).toHaveCount(0);
 
-    const banner = page.getByTestId("alert-youtube-reconnect");
-    await expect(banner).toBeVisible();
-    await expect(banner).toContainText(/YouTube Analytics|Reconecte/i);
-
-    await expect(page.getByTestId("button-youtube-reconnect")).toBeVisible();
+    const button = page.getByTestId("button-connect-youtube");
+    await expect(button).toBeVisible();
+    await expect(button).toHaveText(/Reconectar/i);
   });
 
   test("clicking Conectar triggers navigation to /api/auth/youtube/connect", async ({ page, registerAndLogin }) => {
@@ -110,9 +110,16 @@ test.describe("Connections page UI", () => {
       route.fulfill({ contentType: "application/json", body: JSON.stringify(buildStatus()) }),
     );
 
+    // The connect flow first POSTs /api/auth/connect-nonce, then redirects.
+    let nonceCalled = false;
+    await page.route(/\/api\/auth\/connect-nonce$/, (route) => {
+      nonceCalled = true;
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ nonce: "test-nonce" }) });
+    });
+
     // Intercept the connect endpoint so the test never actually hits Google.
     let connectCalled = false;
-    await page.route(/\/api\/auth\/youtube\/connect$/, (route) => {
+    await page.route(/\/api\/auth\/youtube\/connect\?nonce=test-nonce$/, (route) => {
       connectCalled = true;
       return route.fulfill({
         status: 302,
@@ -122,8 +129,9 @@ test.describe("Connections page UI", () => {
     });
 
     await page.goto("/connections", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /Conectar com YouTube/i }).click();
+    await page.getByTestId("button-connect-youtube").click();
 
     await expect.poll(() => connectCalled, { timeout: 5000 }).toBe(true);
+    expect(nonceCalled).toBe(true);
   });
 });
