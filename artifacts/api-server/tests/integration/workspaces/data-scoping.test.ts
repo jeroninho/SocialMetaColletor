@@ -4,7 +4,7 @@ import { chainOf, insertChain } from "../../utils/db-chain.js";
 import { asMember } from "../../utils/auth-headers.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
 import { activeTimers } from "../../../src/routes/scheduler.js";
-import { cacheGet, cacheSet } from "../../../src/services/RedisClient.js";
+import { cacheGet, cacheSet, providerMetricsKey } from "../../../src/services/RedisClient.js";
 
 /**
  * Workspace scoping of writes: roles (viewer 403, editor ok), `workspace_id` /
@@ -180,7 +180,7 @@ describe("auth: manual connect and disconnect", () => {
   it("disconnect invalidates only ws:ws-test-1:* and keeps other workspaces and global keys", async () => {
     await cacheSet("ws:ws-test-1:youtube:analytics:v1", "{}", 60);
     await cacheSet("ws:ws-test-1:dashboard:summary:v2", "{}", 60);
-    await cacheSet("ws:ws-test-1:provider:metrics:youtube:28", "{}", 60);
+    await cacheSet(`ws:ws-test-1:${providerMetricsKey("youtube", 28)}`, "{}", 60);
     await cacheSet("ws:ws-test-2:youtube:analytics:v1", "{}", 60);
     await cacheSet("ws:ws-test-2:dashboard:summary:v2", "{}", 60);
     await cacheSet("auth:config:youtube", "{}", 60);
@@ -191,7 +191,7 @@ describe("auth: manual connect and disconnect", () => {
 
     expect(await cacheGet("ws:ws-test-1:youtube:analytics:v1")).toBeNull();
     expect(await cacheGet("ws:ws-test-1:dashboard:summary:v2")).toBeNull();
-    expect(await cacheGet("ws:ws-test-1:provider:metrics:youtube:28")).toBeNull();
+    expect(await cacheGet(`ws:ws-test-1:${providerMetricsKey("youtube", 28)}`)).toBeNull();
     expect(await cacheGet("ws:ws-test-2:youtube:analytics:v1")).not.toBeNull();
     expect(await cacheGet("ws:ws-test-2:dashboard:summary:v2")).not.toBeNull();
     expect(await cacheGet("auth:config:youtube")).not.toBeNull();

@@ -10,6 +10,16 @@ export function wsKey(workspaceId: string, key: string): string {
   return `ws:${workspaceId}:${key}`;
 }
 
+/** Single source of truth for the provider-metrics cache key (bump the version here to invalidate everywhere). */
+const PROVIDER_METRICS_KEY_VERSION = "v2";
+export function providerMetricsKey(platform: string, days: number): string {
+  return `provider:metrics:${PROVIDER_METRICS_KEY_VERSION}:${platform}:${days}`;
+}
+/** Prefix matching every providerMetricsKey for a platform (any period). Wrap in wsKey for workspace scope. */
+export function providerMetricsPrefix(platform: string): string {
+  return `provider:metrics:${PROVIDER_METRICS_KEY_VERSION}:${platform}:`;
+}
+
 type MemEntry = { value: string; expiresAt: number };
 const MEM_MAX = 500;
 const memStore = new Map<string, MemEntry>();

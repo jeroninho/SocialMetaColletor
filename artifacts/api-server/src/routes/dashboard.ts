@@ -2,7 +2,7 @@ import { Router } from "express";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { db, metadataTable } from "@workspace/db";
 import { ListRecentMetadataQueryParams } from "@workspace/api-zod";
-import { cached, wsKey } from "../services/RedisClient.js";
+import { cached, providerMetricsKey, wsKey } from "../services/RedisClient.js";
 import { getMetadataSyncQueue, startSyncWorker } from "../queues/metadataSyncQueue.js";
 import { SYNC_SUPPORTED_PLATFORMS, syncWorkspace } from "../services/syncRunner.js";
 import { requireRole } from "../middleware/workspace.js";
@@ -86,7 +86,7 @@ async function buildDashboardSummary(
       return { platform, connected: false, analyticsAvailable: false, metrics: null };
     }
 
-    const cacheKey = wsKey(workspaceId, `provider:metrics:v2:${platform}:28`);
+    const cacheKey = wsKey(workspaceId, providerMetricsKey(platform, 28));
     let providerCacheHit = false;
 
     try {

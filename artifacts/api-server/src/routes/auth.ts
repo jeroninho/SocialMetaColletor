@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-zod";
 import { encryptToken } from "../utils/crypto.js";
 import { YOUTUBE_ANALYTICS_SCOPE } from "../services/YouTubeProvider.js";
-import { cacheDelByPattern, wsKey } from "../services/RedisClient.js";
+import { cacheDelByPattern, providerMetricsPrefix, wsKey } from "../services/RedisClient.js";
 import { workspaceContext, requireRole } from "../middleware/workspace.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
 
@@ -38,7 +38,7 @@ function safeEncrypt(token: string): string {
 async function invalidatePlatformCache(workspaceId: string, platform: string): Promise<void> {
   await Promise.all([
     cacheDelByPattern(wsKey(workspaceId, `${platform}:`)),
-    cacheDelByPattern(wsKey(workspaceId, `provider:metrics:${platform}:`)),
+    cacheDelByPattern(wsKey(workspaceId, providerMetricsPrefix(platform))),
     cacheDelByPattern(wsKey(workspaceId, "dashboard:")),
     cacheDelByPattern(wsKey(workspaceId, "comparator:")),
   ]);
