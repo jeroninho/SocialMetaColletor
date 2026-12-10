@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { motion, useReducedMotion } from "motion/react";
 import { useToast } from "@/hooks/use-toast";
+import { useLightDocument } from "@/hooks/use-light-document";
 import { useAuth } from "@/context/auth";
 import { getSafeNext } from "@/lib/api-url";
 import { LoginCard, type LoginMode } from "@/components/landing/login-card";
@@ -48,6 +49,8 @@ export default function LoginPage() {
   const [, navigate] = useLocation();
   const reduce = useReducedMotion() ?? false;
   const { toast } = useToast();
+  // Sempre claro, como a landing: o fundo do documento fica branco enquanto o login está montado.
+  useLightDocument();
   const { refetch } = useAuth();
 
   const [email, setEmail] = useState("");

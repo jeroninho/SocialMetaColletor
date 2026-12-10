@@ -74,7 +74,7 @@ export function HowItWorks() {
           </motion.h2>
         </motion.div>
 
-        <ol className="mt-16 list-none lg:mt-24 lg:grid lg:grid-cols-12 lg:gap-x-6">
+        <ol role="list" className="mt-16 list-none lg:mt-24 lg:grid lg:grid-cols-12 lg:gap-x-6">
           {STEPS.map((s, i) => (
             <motion.li
               key={s.title}

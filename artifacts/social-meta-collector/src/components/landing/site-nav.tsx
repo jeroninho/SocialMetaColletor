@@ -41,7 +41,14 @@ export function SiteNav() {
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-6 px-5 md:px-8">
           <Wordmark />
           <nav aria-label="Principal" className="hidden items-center gap-2 md:flex">
-            <ul className="flex items-center" onMouseLeave={() => setHovered(null)}>
+            <ul
+              className="flex items-center"
+              onMouseLeave={() => setHovered(null)}
+              // Focus leaving the list (Tab past the last link, click elsewhere) clears the pill too.
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHovered(null);
+              }}
+            >
               {NAV_LINKS.map((l) => (
                 <li key={l.href} className="relative">
                   {hovered === l.href && (

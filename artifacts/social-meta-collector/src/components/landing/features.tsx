@@ -189,7 +189,7 @@ export function Features() {
           </motion.p>
         </motion.div>
 
-        <ul className="mt-20 list-none lg:mt-32 lg:grid lg:grid-cols-12 lg:gap-x-6">
+        <ul role="list" className="mt-20 list-none lg:mt-32 lg:grid lg:grid-cols-12 lg:gap-x-6">
           {/* Nível 1: o item principal, com o palco azul ocupando dois terços. */}
           <Feature
             name="workspaces"
