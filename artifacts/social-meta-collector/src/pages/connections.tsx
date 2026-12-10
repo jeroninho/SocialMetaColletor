@@ -61,15 +61,13 @@ const PLATFORM_LABELS: Record<string, string> = {
   threads: "Threads",
 };
 
-// Redes de marca preta (TikTok, Threads) somem no tema escuro: o ícone usa a
-// tinta do tema, que no claro é #111 e no escuro é branca.
-const brandInk = (c: string) => (c === "#000000" ? "hsl(var(--foreground))" : c);
-
 interface PlatformDef {
   key: ConnectablePlatform;
   label: string;
   icon: React.ReactNode;
   brandColor: string;
+  /** Marca preta: o ícone usa a tinta do tema e o cartão conectado ganha contorno no escuro. */
+  neutralInk?: boolean;
   description: string;
   isNew?: boolean;
 }
@@ -109,6 +107,7 @@ const CONNECTABLE_PLATFORMS: PlatformDef[] = [
     label: "TikTok",
     icon: <Music className="w-6 h-6" />,
     brandColor: "#000000",
+    neutralInk: true,
     description: "Perfil, vídeos e analytics da conta TikTok.",
   },
   {
@@ -131,6 +130,7 @@ const CONNECTABLE_PLATFORMS: PlatformDef[] = [
     label: "Threads",
     icon: <AtSign className="w-6 h-6" />,
     brandColor: "#000000",
+    neutralInk: true,
     description: "Posts, replies e insights do Threads.",
     isNew: true,
   },
@@ -218,15 +218,15 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
 
   return (
     <Card
-      className="relative flex flex-col items-center text-center p-4 pt-5 transition-all hover:shadow-md min-h-[200px]"
+      className={`relative flex flex-col items-center text-center p-4 pt-5 transition-all hover:shadow-md min-h-[200px] ${
+        validConnection && def.neutralInk ? "bg-black border-black dark:border-white/30" : ""
+      }`}
       data-testid={`card-platform-${def.key}`}
       style={
         validConnection
-          ? {
-              backgroundColor: def.brandColor,
-              borderColor: def.brandColor,
-              color: "white",
-            }
+          ? def.neutralInk
+            ? { color: "white" }
+            : { backgroundColor: def.brandColor, borderColor: def.brandColor, color: "white" }
           : undefined
       }
     >
@@ -280,11 +280,11 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
       {/* Icon */}
       <div
         className={`w-12 h-12 rounded-full flex items-center justify-center mb-2 ${
-          validConnection ? "bg-white/15 text-white" : ""
+          validConnection ? "bg-white/15 text-white" : def.neutralInk ? "text-foreground" : ""
         }`}
         style={
           !validConnection
-            ? { backgroundColor: `${def.brandColor}15`, color: brandInk(def.brandColor) }
+            ? { backgroundColor: `${def.brandColor}15`, ...(def.neutralInk ? {} : { color: def.brandColor }) }
             : undefined
         }
       >
@@ -381,7 +381,7 @@ function ComingSoonCard({ def }: { def: ComingSoonDef }) {
 
       <div
         className="w-12 h-12 rounded-full flex items-center justify-center mb-2"
-        style={{ backgroundColor: `${def.brandColor}15`, color: brandInk(def.brandColor) }}
+        style={{ backgroundColor: `${def.brandColor}15`, color: def.brandColor }}
       >
         {def.icon}
       </div>

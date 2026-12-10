@@ -83,9 +83,9 @@ export default function WorkspaceMembersPage() {
   return (
     <div className="space-y-10 max-w-4xl">
       <section>
-        <h2 className="text-lg font-medium mb-4">Membros</h2>
+        <h2 className="sr-only">Membros</h2>
         <Table>
-          <TableHeader>
+          <TableHeader className="max-sm:sr-only">
             <TableRow>
               <TableHead>Nome</TableHead>
               <TableHead>E-mail</TableHead>
@@ -95,10 +95,10 @@ export default function WorkspaceMembersPage() {
           </TableHeader>
           <TableBody>
             {members.data?.members.map((m) => (
-              <TableRow key={m.userId}>
-                <TableCell>{m.nome}</TableCell>
-                <TableCell>{m.email}</TableCell>
-                <TableCell>
+              <TableRow key={m.userId} className="max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-center max-sm:gap-x-2">
+                <TableCell className="max-sm:col-span-2 max-sm:pb-0 max-sm:font-medium">{m.nome}</TableCell>
+                <TableCell className="max-sm:col-span-2 max-sm:pt-0 max-sm:pb-1 max-sm:text-muted-foreground max-sm:break-all">{m.email}</TableCell>
+                <TableCell className="max-sm:pr-0">
                   <Select
                     value={m.role}
                     onValueChange={(role) =>
@@ -117,7 +117,7 @@ export default function WorkspaceMembersPage() {
                     </SelectContent>
                   </Select>
                 </TableCell>
-                <TableCell>
+                <TableCell className="max-sm:pl-0">
                   <Button
                     variant="ghost"
                     size="icon"

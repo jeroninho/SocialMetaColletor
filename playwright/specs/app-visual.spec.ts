@@ -7,6 +7,7 @@ const ROUTES = [
   { path: "/fetch", slug: "fetch" },
   { path: "/connections", slug: "connections" },
 ] as const;
+const REQUIRES_PRIMARY = new Set(["dashboard", "connections", "instagram", "membros"]);
 const THEMES = ["light", "dark"] as const;
 const SIZES = [
   { w: 1440, h: 900 },
@@ -56,7 +57,25 @@ for (const theme of THEMES) {
           expect(result.headings.length, `${route.path} has visible headings`).toBeGreaterThan(0);
           for (const f of result.headings) expect(f).toContain("Schibsted Grotesk");
           expect(result.mono, `${route.path} monospace outside pre/code`).toEqual([]);
+          if (REQUIRES_PRIMARY.has(route.slug)) {
+            expect(result.btnBg, `${route.path} shows a primary button`).not.toBeNull();
+          }
           if (result.btnBg !== null) expect(result.btnBg).toBe(result.primary);
+
+          if (size.w === 390) {
+            const overflow = await page.evaluate(
+              () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            );
+            expect(overflow, `${route.path} has no horizontal overflow at 390px`).toBeLessThanOrEqual(0);
+            if (route.slug === "membros") {
+              const box = await page.getByRole("combobox", { name: /^Papel de / }).first().boundingBox();
+              expect(box).not.toBeNull();
+              expect(box!.x).toBeGreaterThanOrEqual(0);
+              expect(box!.x + box!.width).toBeLessThanOrEqual(size.w);
+              const remove = await page.getByRole("button", { name: /^Remover / }).first().boundingBox();
+              expect(remove!.x + remove!.width).toBeLessThanOrEqual(size.w);
+            }
+          }
 
           await page.screenshot({
             path: `test-results/visual/${route.slug}-${theme}-${size.w}.png`,
@@ -68,13 +87,25 @@ for (const theme of THEMES) {
   });
 }
 
-test("landing keeps a white document background in dark theme and restores it on leaving", async ({ page }) => {
+test("landing keeps a white document background in dark theme and restores it on client-side navigation", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("smc-theme", "dark"));
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  const htmlBg = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
-  expect(await htmlBg()).toBe("rgb(255, 255, 255)");
-  await page.goto("/login");
+  const bgs = () =>
+    page.evaluate(() => ({
+      html: getComputedStyle(document.documentElement).backgroundColor,
+      body: getComputedStyle(document.body).backgroundColor,
+      inline: document.documentElement.style.backgroundColor,
+    }));
+  expect((await bgs()).html).toBe("rgb(255, 255, 255)");
+  // Client-side navigation (no reload): the unmount cleanup must restore the app theme.
+  await page.evaluate(() => {
+    (window as unknown as { __noReload: boolean }).__noReload = true;
+  });
+  await page.getByRole("link", { name: "Entrar" }).first().click();
   await expect(page.getByRole("heading", { name: /Bem-vindo de volta/i })).toBeVisible();
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(17, 17, 17)");
+  expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
+  const after = await bgs();
+  expect(after.inline).toBe("");
+  expect(after.body).toBe("rgb(17, 17, 17)");
 });
