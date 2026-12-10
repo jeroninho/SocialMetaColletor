@@ -1,56 +1,11 @@
-import type { CSSProperties, ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import type { CSSProperties } from "react";
 import { SiteNav } from "@/components/landing/site-nav";
 import { Hero } from "@/components/landing/hero";
 import { Features } from "@/components/landing/features";
 import { MotifBand } from "@/components/landing/motif-band";
 import { HowItWorks } from "@/components/landing/how-it-works";
-
-const EASE_OUT = [0.22, 1, 0.36, 1] as const;
-
-/**
- * Seção ainda provisória: a Task 7 troca o conteúdo do contato. A âncora e um
- * título mínimo existem desde já para a navegação funcionar.
- */
-function PendingSection({
-  id,
-  title,
-  children,
-  tone = "white",
-}: {
-  id: string;
-  title: string;
-  children: ReactNode;
-  tone?: "white" | "surface";
-}) {
-  const reduce = useReducedMotion() ?? false;
-  const rise = (i: number) => ({
-    initial: reduce ? false : { opacity: 0, y: 24 },
-    whileInView: { opacity: 1, y: 0 },
-    viewport: { once: true, amount: 0.2 },
-    transition: { duration: 0.8, ease: EASE_OUT, delay: i * 0.08 },
-  });
-  return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-title`}
-      className={tone === "surface" ? "scroll-mt-16 bg-[#f4f4f4]" : "scroll-mt-16 bg-white"}
-    >
-      <div className="mx-auto max-w-[1440px] px-5 py-28 md:px-8 lg:py-40">
-        <motion.h2
-          {...rise(0)}
-          id={`${id}-title`}
-          className="max-w-[16ch] text-[clamp(36px,5vw,64px)] font-bold leading-[1] tracking-[-0.03em] text-[#111]"
-        >
-          {title}
-        </motion.h2>
-        <motion.div {...rise(1)} className="mt-6 max-w-[560px] text-[20px] leading-[1.4] text-[#111]">
-          {children}
-        </motion.div>
-      </div>
-    </section>
-  );
-}
+import { Contact } from "@/components/landing/contact";
+import { SiteFooter } from "@/components/landing/site-footer";
 
 // A landing é sempre clara (direção C): mesmo com o tema escuro do app ativo,
 // o botão e o "—" usam o azul #1a4be0 com tinta branca.
@@ -60,28 +15,21 @@ const LIGHT_ACCENT = {
   "--btn-focus": "#111111",
 } as CSSProperties;
 
+// Ordem da spec 6.2: nav → hero → funcionalidades → faixa → como funciona →
+// contato → rodapé. O espaço que livra o fim da página do dock do celular
+// fica no próprio rodapé (preto), não numa faixa branca depois dele.
 export default function LandingPage() {
   return (
-    <div style={LIGHT_ACCENT} className="min-h-svh bg-white pb-24 font-sans text-[#111] md:pb-0">
+    <div style={LIGHT_ACCENT} className="min-h-svh bg-white font-sans text-[#111]">
       <SiteNav />
       <main>
         <Hero />
         <Features />
         <MotifBand />
         <HowItWorks />
-        <PendingSection id="contato" title="Fale com a gente." tone="surface">
-          <p>
-            Escreva para{" "}
-            <a
-              href="mailto:mateusjeronimoferreira@gmail.com?subject=Contato%20pelo%20SocialMetaCollector"
-              className="font-semibold text-[#1a4be0] underline underline-offset-4 [overflow-wrap:anywhere]"
-            >
-              mateusjeronimoferreira@gmail.com
-            </a>
-            .
-          </p>
-        </PendingSection>
+        <Contact />
       </main>
+      <SiteFooter />
     </div>
   );
 }

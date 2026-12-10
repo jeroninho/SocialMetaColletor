@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { motion, useReducedMotion, type Variants } from "motion/react";
 import { cn } from "@/lib/utils";
+import { H2_SIZE } from "./type-scale";
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 const STAGGER = 0.08;
@@ -67,7 +68,7 @@ export function HowItWorks() {
           <motion.h2
             variants={part}
             id="como-funciona-title"
-            className="display text-[clamp(38px,5vw,64px)] text-[#111] lg:col-span-8"
+            className={`display ${H2_SIZE} text-[#111] lg:col-span-8`}
           >
             Do cadastro ao primeiro número.
           </motion.h2>

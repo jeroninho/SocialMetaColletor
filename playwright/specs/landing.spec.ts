@@ -104,7 +104,7 @@ test.describe("Landing: nav, hero and motif", () => {
         await new Promise((r) => setTimeout(r, 150));
       });
       const report = await page.evaluate(() => {
-        const els = [...document.querySelectorAll("main, main *")];
+        const els = [...document.querySelectorAll("main, main *, footer, footer *")];
         const ui = document.querySelectorAll("main [data-ui]").length;
         const notOpaque = els
           .filter((el) => getComputedStyle(el).opacity !== "1")
@@ -217,11 +217,11 @@ test.describe("Landing: features, how it works and the band", () => {
     for (const m of markers) expect(m).toBe("none");
   });
 
-  test("the page order is hero, produto, band, como funciona, contato", async ({ page }) => {
+  test("the page order is hero, produto, band, como funciona, contato, footer", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openLanding(page);
     const order = await page.evaluate(() => {
-      const pick = ["#hero-title", "#produto", "[data-motif-band]", "#como-funciona", "#contato"];
+      const pick = ["#hero-title", "#produto", "[data-motif-band]", "#como-funciona", "#contato", "footer"];
       const els = pick.map((s) => document.querySelector(s));
       if (els.some((e) => !e)) return pick.filter((_, i) => !els[i]);
       return els.every((e, i) => i === 0 || !!(els[i - 1]!.compareDocumentPosition(e!) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -387,5 +387,211 @@ test.describe("Landing: features, how it works and the band", () => {
     await page.mouse.wheel(0, -300);
     await expect(dock).toHaveAttribute("data-state", "shown");
     await expect(page.getByRole("navigation", { name: "Atalhos" })).toBeVisible();
+  });
+});
+
+const CONTACT = { nome: "Zé & Cia", email: "ze@example.com", mensagem: "linha 1\nlinha 2" };
+const MAILTO_PREFIX = "mailto:mateusjeronimoferreira@gmail.com?subject=";
+
+/** As verificações do mailto, iguais para a função e para o link do formulário. */
+function expectEncodedMailto(href: string) {
+  expect(href.startsWith(MAILTO_PREFIX)).toBe(true);
+  const query = href.slice("mailto:mateusjeronimoferreira@gmail.com?".length);
+  // O único "&" cru é o separador entre subject e body.
+  expect(query.split("&")).toHaveLength(2);
+  const [subjectPart, bodyPart] = query.split("&") as [string, string];
+  expect(subjectPart.startsWith("subject=")).toBe(true);
+  expect(bodyPart.startsWith("body=")).toBe(true);
+  const subject = decodeURIComponent(subjectPart.slice("subject=".length));
+  const body = decodeURIComponent(bodyPart.slice("body=".length));
+  expect(subject).toBe("Contato pelo site — Zé & Cia");
+  expect(body).toContain("linha 1\nlinha 2");
+  expect(body).toBe("Nome: Zé & Cia\nE-mail: ze@example.com\n\nlinha 1\nlinha 2");
+  // Nada fica sem codificar: nem espaço, nem quebra de linha, nem acento.
+  expect(query).not.toMatch(/[\s\u00c0-\uffff]/);
+}
+
+test.describe("Landing: contact and footer", () => {
+  test("buildContactMailto encodes accents, & and line breaks (unit)", async () => {
+    const { buildContactMailto } = await import("../../artifacts/social-meta-collector/src/lib/contact-mailto");
+    expectEncodedMailto(buildContactMailto(CONTACT));
+  });
+
+  test("the contact form keeps the mailto link in sync with the fields", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const form = page.locator("#contato form");
+    await form.getByLabel("Nome").fill(CONTACT.nome);
+    await form.getByLabel("E-mail").fill(CONTACT.email);
+    await form.getByLabel("Mensagem").fill(CONTACT.mensagem);
+    const href = await page.locator("[data-testid=contact-mailto]").getAttribute("href");
+    expectEncodedMailto(href ?? "");
+  });
+
+  test("the fields have real labels, are required and the e-mail is type=email", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const form = page.locator("#contato form");
+    for (const name of ["Nome", "E-mail", "Mensagem"]) {
+      await expect(form.getByLabel(name)).toHaveAttribute("required", "");
+    }
+    await expect(form.getByLabel("E-mail")).toHaveAttribute("type", "email");
+    await expect(form.getByLabel("Mensagem")).toHaveJSProperty("tagName", "TEXTAREA");
+  });
+
+  test("submitting opens the mailto link, and only when the form is valid", async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __mailto: string[] }).__mailto = [];
+      document.addEventListener(
+        "click",
+        (e) => {
+          const a = (e.target as Element | null)?.closest?.("[data-testid=contact-mailto]");
+          if (!a) return;
+          e.preventDefault();
+          (window as unknown as { __mailto: string[] }).__mailto.push((a as HTMLAnchorElement).getAttribute("href") ?? "");
+        },
+        true,
+      );
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const form = page.locator("#contato form");
+    const submit = form.locator("button[type=submit]");
+    await submit.click();
+    expect(await page.evaluate(() => (window as unknown as { __mailto: string[] }).__mailto)).toEqual([]);
+    await form.getByLabel("Nome").fill(CONTACT.nome);
+    await form.getByLabel("E-mail").fill(CONTACT.email);
+    await form.getByLabel("Mensagem").fill(CONTACT.mensagem);
+    await submit.click();
+    const opened = await page.evaluate(() => (window as unknown as { __mailto: string[] }).__mailto);
+    expect(opened).toHaveLength(1);
+    expectEncodedMailto(opened[0]!);
+    await expect(page).toHaveURL(/\/$/);
+    // Sem backend: nada de "mensagem enviada".
+    await expect(page.locator("#contato")).not.toContainText(/enviada|enviado com sucesso|obrigad/i);
+  });
+
+  test("the dither is flat #111 and #1a4be0 pixels, labelled and crisp", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    await page.locator("#contato").scrollIntoViewIfNeeded();
+    const canvas = page.locator("#contato canvas");
+    await expect(canvas).toHaveCount(1);
+    await expect(canvas).toHaveAttribute("role", "img");
+    await expect(canvas).toHaveAttribute("aria-label", /.+/);
+    expect(await canvas.evaluate((el) => getComputedStyle(el).imageRendering)).toBe("pixelated");
+    await expect.poll(() => canvas.evaluate((el) => (el as HTMLCanvasElement).width)).toBeGreaterThan(0);
+    const colours = await canvas.evaluate((el) => {
+      const c = el as HTMLCanvasElement;
+      const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      const seen = new Map<string, number>();
+      for (let i = 0; i < data.length; i += 4) {
+        const key = data[i + 3] === 0 ? "transparent" : `${data[i]},${data[i + 1]},${data[i + 2]},${data[i + 3]}`;
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+      }
+      return [...seen.keys()].sort();
+    });
+    expect(colours.filter((k) => !["transparent", "17,17,17,255", "26,75,224,255"].includes(k))).toEqual([]);
+    expect(colours).toContain("17,17,17,255");
+    expect(colours).toContain("26,75,224,255");
+  });
+
+  test("the page ends with the footer: name at full width and the links", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openLanding(page);
+    const order = await page.evaluate(() => {
+      const contato = document.querySelector("#contato");
+      const footer = document.querySelector("footer");
+      if (!contato || !footer) return "missing";
+      return !!(contato.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    expect(order).toBe(true);
+    const footer = page.getByRole("contentinfo");
+    const expected: Array<[string, string]> = [
+      ["Produto", "#produto"],
+      ["Como funciona", "#como-funciona"],
+      ["Contato", "#contato"],
+      ["Entrar", "/login"],
+    ];
+    for (const [name, href] of expected) {
+      await expect(footer.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+    }
+  });
+
+  for (const vp of [WIDTHS[0], WIDTHS[1], WIDTHS[2], PHONES[1]]) {
+    test(`the footer name runs the full width without overflow at ${vp.width}px`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      await scrollThrough(page);
+      const box = await page.locator("[data-footer-name]").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const t = range.getBoundingClientRect();
+        return { text: el.textContent, left: t.left, right: t.right, width: t.width, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)) };
+      });
+      expect(box.text).toBe("SocialMetaCollector");
+      expect(box.lines).toBe(1);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(vp.width);
+      expect(box.width).toBeGreaterThanOrEqual(vp.width * 0.85);
+      const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(sw).toBeLessThanOrEqual(vp.width);
+    });
+  }
+
+  for (const vp of [...WIDTHS, PHONES[1]]) {
+    test(`contact and footer titles fit in two lines, text is 16px+ in full ink, and the page keeps five sizes at ${vp.width}px`, async ({ page }) => {
+      await page.setViewportSize(vp);
+      await openLanding(page);
+      await scrollThrough(page);
+      const report = await page.evaluate(() => {
+        const titles = [...document.querySelectorAll("#contato h2, #contato h3, footer h2, footer h3")].map((el) => {
+          const lh = parseFloat(getComputedStyle(el).lineHeight);
+          return { text: el.textContent, lines: Math.round((el.getBoundingClientRect().height / lh) * 100) / 100 };
+        });
+        const text = [...document.querySelectorAll("#contato p, #contato label, #contato input, #contato textarea")]
+          .filter((el) => !el.closest("[data-ui]"))
+          .map((el) => {
+            const cs = getComputedStyle(el);
+            return { text: (el.textContent ?? "").slice(0, 40), size: parseFloat(cs.fontSize), color: cs.color };
+          })
+          .filter((p) => p.size < 16 || p.color !== "rgb(17, 17, 17)");
+        const sizes = new Set<number>();
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const el = n.parentElement;
+          if (!el || !(n.textContent ?? "").trim() || el.closest("[data-ui], [data-dock], script, style")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          sizes.add(Math.round(parseFloat(getComputedStyle(el).fontSize)));
+        }
+        return { titles, text, sizes: [...sizes].sort((a, b) => a - b) };
+      });
+      expect(report.titles.length).toBeGreaterThanOrEqual(1);
+      expect(report.titles.filter((t) => t.lines > 2.02)).toEqual([]);
+      expect(report.text).toEqual([]);
+      expect(report.sizes.length, report.sizes.join(", ")).toBeLessThanOrEqual(5);
+    });
+  }
+
+  test("at the very end on a phone, the dock never covers the footer's last content", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLanding(page);
+    await scrollThrough(page);
+    await page.mouse.wheel(0, 20000);
+    await expect(page.locator("[data-dock]")).toHaveAttribute("data-state", "shown");
+    await page.waitForTimeout(500);
+    const hit = await page.evaluate(() => {
+      const dock = document.querySelector("[data-dock] nav")!.getBoundingClientRect();
+      const footer = document.querySelector("footer")!;
+      const items = [...footer.querySelectorAll("a, p, [data-footer-name]")].map((el) => {
+        const r = el.getBoundingClientRect();
+        const overlap = Math.min(r.bottom, dock.bottom) - Math.max(r.top, dock.top) > 0 && Math.min(r.right, dock.right) - Math.max(r.left, dock.left) > 0;
+        return { text: (el.textContent ?? "").slice(0, 30), overlap };
+      });
+      return items.filter((i) => i.overlap).map((i) => i.text);
+    });
+    expect(hit).toEqual([]);
   });
 });

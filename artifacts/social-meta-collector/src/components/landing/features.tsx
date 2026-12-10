@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { motion, useReducedMotion, type Variants } from "motion/react";
 import { cn } from "@/lib/utils";
+import { H2_SIZE } from "./type-scale";
 import {
   UiAlertRule,
   UiComparatorTable,
@@ -175,7 +176,7 @@ export function Features() {
           <motion.h2
             variants={part}
             id="produto-title"
-            className="display text-[clamp(38px,5vw,64px)] text-[#111] lg:col-span-7"
+            className={`display ${H2_SIZE} text-[#111] lg:col-span-7`}
           >
             Um workspace para cada cliente.
           </motion.h2>

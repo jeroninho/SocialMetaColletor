@@ -11,6 +11,7 @@ import {
   type MotionValue,
 } from "motion/react";
 import { cn } from "@/lib/utils";
+import { DISPLAY_MD } from "./type-scale";
 import { UiComparatorRow, UiMetricCard, UiWorkspaceSwitcher } from "./ui-fragments";
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
@@ -143,7 +144,7 @@ export function Hero() {
       <div className="mx-auto max-w-[1440px] px-5 pb-28 pt-12 md:px-8 md:pb-24 md:pt-16 lg:pt-20">
         <motion.h1
           id="hero-title"
-          className="display text-[clamp(44px,13.4vw,52px)] md:text-[clamp(52px,11.2vw,172px)] text-[#111]"
+          className={`display text-[clamp(44px,13.4vw,52px)] ${DISPLAY_MD} text-[#111]`}
           initial={reduce ? false : { opacity: 0, y: RISE }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.12 }}
