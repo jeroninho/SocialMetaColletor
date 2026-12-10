@@ -1,0 +1,76 @@
+import { test, expect, makeTestUser } from "../fixtures/test-user.js";
+
+test.describe("App shell sidebar", () => {
+  test("owner sees Membros, viewer does not (desktop)", async ({ browser, registerAndLogin, apiBaseUrl }) => {
+    test.setTimeout(90_000);
+    const ownerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ownerPage = await ownerCtx.newPage();
+    const owner = await registerAndLogin(ownerPage, makeTestUser(`shell-o-${Date.now()}`));
+
+    // Owner token via API login.
+    const ownerLogin = await ownerPage.request.post(`${apiBaseUrl}/api/auth/login`, {
+      data: { email: owner.email, senha: owner.senha },
+    });
+    const ownerToken = ((await ownerLogin.json()) as { token: string }).token;
+    const wsRes = await ownerPage.request.get(`${apiBaseUrl}/api/workspaces`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    const wsId = ((await wsRes.json()) as { workspaces: { id: string }[] }).workspaces[0]!.id;
+    const inv = await ownerPage.request.post(`${apiBaseUrl}/api/workspaces/${wsId}/invites`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      data: { role: "viewer" },
+    });
+    const inviteUrl = ((await inv.json()) as { url: string }).url;
+    const inviteToken = inviteUrl.split("/").pop()!;
+
+    const viewerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const viewerPage = await viewerCtx.newPage();
+    const viewer = await registerAndLogin(viewerPage, makeTestUser(`shell-v-${Date.now()}`));
+    const vLogin = await viewerPage.request.post(`${apiBaseUrl}/api/auth/login`, {
+      data: { email: viewer.email, senha: viewer.senha },
+    });
+    const viewerToken = ((await vLogin.json()) as { token: string }).token;
+    const acc = await viewerPage.request.post(`${apiBaseUrl}/api/invites/${inviteToken}/accept`, {
+      headers: { Authorization: `Bearer ${viewerToken}` },
+    });
+    expect(acc.ok()).toBeTruthy();
+    await viewerPage.addInitScript((id: string) => window.localStorage.setItem("smc_workspace", id), wsId);
+
+    await ownerPage.goto("/dashboard");
+    await expect(ownerPage.getByRole("link", { name: "Membros" })).toBeVisible({ timeout: 10_000 });
+
+    await viewerPage.goto("/dashboard");
+    await expect(viewerPage.getByRole("link", { name: "Dashboard" })).toBeVisible({ timeout: 10_000 });
+    await expect(viewerPage.getByRole("link", { name: "Membros" })).toHaveCount(0);
+
+    await ownerCtx.close();
+    await viewerCtx.close();
+  });
+
+  test("mobile drawer opens, lists workspace, navigates and closes", async ({ page, registerAndLogin }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const user = await registerAndLogin(page, makeTestUser(`shell-m-${Date.now()}`));
+    await page.goto("/youtube");
+    await page.getByRole("button", { name: "Abrir menu" }).click();
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("link", { name: "Membros" })).toBeVisible();
+    await drawer.getByTestId("workspace-switcher").click();
+    await expect(page.getByRole("menuitem", { name: new RegExp(`Pessoal de ${user.nome}`) })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await drawer.getByRole("link", { name: "Dashboard" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(drawer).toBeHidden();
+  });
+
+  test("Sair goes to /login and clears the workspace key", async ({ page, registerAndLogin }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await registerAndLogin(page, makeTestUser(`shell-s-${Date.now()}`));
+    await page.goto("/dashboard");
+    await expect(page.getByRole("link", { name: "Membros" })).toBeVisible({ timeout: 10_000 });
+    expect(await page.evaluate(() => localStorage.getItem("smc_workspace"))).not.toBeNull();
+    await page.getByRole("button", { name: "Sair" }).click();
+    await page.waitForURL(/\/login/);
+    expect(await page.evaluate(() => localStorage.getItem("smc_workspace"))).toBeNull();
+  });
+});

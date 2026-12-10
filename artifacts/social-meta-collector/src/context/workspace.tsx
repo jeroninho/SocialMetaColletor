@@ -56,7 +56,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Keep storage in sync synchronously so child queries send the right header.
-  if (active && localStorage.getItem(WORKSPACE_STORAGE_KEY) !== active.id) {
+  if (userId && active && localStorage.getItem(WORKSPACE_STORAGE_KEY) !== active.id) {
     localStorage.setItem(WORKSPACE_STORAGE_KEY, active.id);
   }
 
