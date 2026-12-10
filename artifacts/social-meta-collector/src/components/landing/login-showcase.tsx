@@ -53,7 +53,7 @@ function Stage({
 }) {
   return (
     <motion.div
-      className={cn("absolute", className)}
+      className={cn("relative w-full shrink-0", className)}
       animate={reduce ? undefined : { x: [0, drift, 0] }}
       transition={{ duration: 10, ease: "easeInOut", repeat: Infinity, delay: 1.6 }}
     >
@@ -61,6 +61,7 @@ function Stage({
         variants={grow}
         whileHover={reduce ? undefined : "hover"}
         data-ui
+        data-showcase-stage
         role="img"
         aria-label={label}
         style={{ transformOrigin: "0% 50%" }}
@@ -95,15 +96,19 @@ function Layer({
   className?: string;
   children: ReactNode;
 }) {
+  // O posicionamento (inclusive o centro vertical com translate) fica num div
+  // comum, para não brigar com o transform que o motion anima por dentro.
   return (
-    <motion.div variants={layer(i, hy)} className={cn("absolute", className)}>
-      <motion.div
-        animate={reduce ? undefined : { y: [0, -6, 0] }}
-        transition={{ duration: 6 + i * 1.5, ease: "easeInOut", repeat: Infinity, delay: 1.4 + i * 0.4 }}
-      >
-        {children}
+    <div className={cn("absolute", className)}>
+      <motion.div variants={layer(i, hy)}>
+        <motion.div
+          animate={reduce ? undefined : { y: [0, -6, 0] }}
+          transition={{ duration: 6 + i * 1.5, ease: "easeInOut", repeat: Infinity, delay: 1.4 + i * 0.4 }}
+        >
+          {children}
+        </motion.div>
       </motion.div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -111,6 +116,13 @@ function Layer({
  * O lado direito do login no desktop: o painel que a pessoa vai abrir, em
  * trechos da interface (os números são de exemplo). No tablet e no celular
  * ele some, e o formulário fica sozinho.
+ *
+ * Os palcos ficam em coluna, centrados na altura que sobra, e se adaptam ao
+ * espaço em vez de serem cortados pela borda da tela:
+ * - a ponta arredondada do "—" é quem corta os trechos, nunca a borda;
+ * - o painel de redes só aparece quando o painel lateral tem 660px ou mais
+ *   (container query), senão o seletor fica sozinho no "—" azul;
+ * - o comparador (segundo palco) só aparece com 860px de altura ou mais.
  */
 export function LoginShowcase({ className }: { className?: string }) {
   const reduce = useReducedMotion() ?? false;
@@ -118,45 +130,53 @@ export function LoginShowcase({ className }: { className?: string }) {
   return (
     <motion.aside
       aria-label="Prévia do painel"
+      data-login-showcase
       variants={group}
       initial={reduce ? false : "hidden"}
       animate="shown"
-      className={cn("relative overflow-hidden bg-[#f4f4f4] text-[#111]", className)}
+      className={cn("@container relative flex flex-col overflow-hidden bg-[#f4f4f4] text-[#111]", className)}
     >
       <motion.p
         variants={part}
-        className="relative max-w-[30ch] px-12 pt-16 text-pretty text-[20px] leading-[1.4] text-[#111]"
+        className="relative max-w-[30ch] shrink-0 px-12 pt-16 text-pretty text-[20px] leading-[1.4] text-[#111]"
       >
         Do outro lado: um workspace por cliente, as cinco redes e um traço onde a rede não informa o
         número.
       </motion.p>
 
-      <Stage
-        reduce={reduce}
-        tone="blue"
-        drift={-12}
-        label="Ilustração: o seletor com três workspaces de exemplo e as redes do workspace ativo"
-        className="left-12 right-[-96px] top-[200px] h-[340px]"
-      >
-        <Layer i={0} hy={-10} reduce={reduce} className="left-[64px] top-[64px]">
-          <UiWorkspaceSwitcher className="origin-top-left scale-[1.1]" />
-        </Layer>
-        <Layer i={1} hy={-14} reduce={reduce} className="left-[384px] top-[24px]">
-          <UiNetworksPanel />
-        </Layer>
-      </Stage>
+      <div className="flex min-h-0 flex-1 flex-col justify-center gap-8 px-12 pb-12 pt-10">
+        <Stage
+          reduce={reduce}
+          tone="blue"
+          drift={-12}
+          label="Ilustração: o seletor com três workspaces de exemplo e as redes do workspace ativo"
+          className="h-[clamp(220px,min(36vh,44cqw),320px)]"
+        >
+          <Layer i={0} hy={-10} reduce={reduce} className="left-[8%] top-1/2 -translate-y-1/2">
+            <UiWorkspaceSwitcher className="origin-left scale-[1.1]" />
+          </Layer>
+          <Layer
+            i={1}
+            hy={-14}
+            reduce={reduce}
+            className="hidden @min-[660px]:block left-[calc(8%+332px)] top-1/2 -translate-y-1/2"
+          >
+            <UiNetworksPanel className="origin-left scale-[0.9]" />
+          </Layer>
+        </Stage>
 
-      <Stage
-        reduce={reduce}
-        tone="white"
-        drift={10}
-        label="Ilustração: o comparador com quatro redes lado a lado e números de exemplo; células sem dado mostram um traço"
-        className="left-12 right-[-96px] top-[580px] h-[290px]"
-      >
-        <Layer i={2} hy={-14} reduce={reduce} className="left-[64px] top-[36px]">
-          <UiComparatorTable />
-        </Layer>
-      </Stage>
+        <Stage
+          reduce={reduce}
+          tone="white"
+          drift={10}
+          label="Ilustração: o comparador com quatro redes lado a lado e números de exemplo; células sem dado mostram um traço"
+          className="hidden h-[260px] [@media(min-height:860px)]:block"
+        >
+          <Layer i={2} hy={-14} reduce={reduce} className="left-[8%] top-1/2 -translate-y-1/2">
+            <UiComparatorTable />
+          </Layer>
+        </Stage>
+      </div>
     </motion.aside>
   );
 }

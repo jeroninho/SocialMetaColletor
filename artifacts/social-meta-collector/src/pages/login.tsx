@@ -218,7 +218,7 @@ export default function LoginPage() {
           />
         </main>
       </div>
-      <LoginShowcase className="hidden lg:block lg:sticky lg:top-0 lg:h-[100dvh]" />
+      <LoginShowcase className="hidden lg:flex lg:sticky lg:top-0 lg:h-[100dvh]" />
     </div>
   );
 }
