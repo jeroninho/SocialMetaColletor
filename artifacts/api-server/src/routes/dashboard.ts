@@ -7,6 +7,8 @@ import { getMetadataSyncQueue, startSyncWorker } from "../queues/metadataSyncQue
 import { SYNC_SUPPORTED_PLATFORMS, syncWorkspace } from "../services/syncRunner.js";
 import { requireRole } from "../middleware/workspace.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
+import { resolveUsableToken, type UsableToken } from "../services/tokenLifecycle.js";
+import type { Token } from "@workspace/db";
 import { avgKnown, dayOf, latestSnapshots, sumKnown } from "../services/metadataAggregation.js";
 import { hasMetricSignal, roundRate, roundedMetrics } from "../services/platformAnalytics.js";
 import { YouTubeProvider, type NormalizedPlatformMetrics } from "../services/YouTubeProvider.js";
@@ -37,7 +39,7 @@ router.get("/dashboard/summary", async (req, res) => {
   let hit = false;
 
   const summary = await cached(
-    wsKey(workspaceId, "dashboard:summary:v3"),
+    wsKey(workspaceId, "dashboard:summary:v4"),
     CACHE_TTL,
     async () => buildDashboardSummary(req, workspaceId),
     { onHit: () => { hit = true; } },
@@ -65,7 +67,23 @@ async function buildDashboardSummary(
   workspaceId: string,
 ) {
   const allTokens = await listWorkspaceTokens(workspaceId);
-  const tokenByPlatform = new Map(allTokens.map((t) => [t.platform, t] as const));
+  // Every token goes through the lifecycle (refresh on use, spec 5.2) before a provider call.
+  const usableEntries = await Promise.all(
+    allTokens.map(async (t) => {
+      try {
+        return [t.platform, await resolveUsableToken(t)] as const;
+      } catch (err) {
+        // Lifecycle bookkeeping failed (DB): keep the previous behaviour for this row.
+        req.log.warn({ err, platform: t.platform }, "dashboard: token lifecycle failed");
+        const fallback: UsableToken = t.connected && t.accessToken ? { kind: "ok", token: t } : { kind: "not_connected" };
+        return [t.platform, fallback] as const;
+      }
+    }),
+  );
+  const usableByPlatform = new Map(usableEntries);
+  const tokenByPlatform = new Map<string, Token>(
+    usableEntries.flatMap(([p, u]) => (u.kind === "ok" ? [[p, u.token] as const] : [])),
+  );
 
   type PlatformResult = {
     platform: string;
@@ -73,6 +91,8 @@ async function buildDashboardSummary(
     analyticsAvailable: boolean;
     /** null when the platform has no token in this workspace or the provider call failed. */
     metrics: NormalizedPlatformMetrics | null;
+    /** true when an account is connected but its token is unusable until the user reconnects. */
+    needsReconnect: boolean;
   };
 
   async function safeFetch(
@@ -80,10 +100,14 @@ async function buildDashboardSummary(
     fn: () => Promise<NormalizedPlatformMetrics>,
     hasScope: boolean,
   ): Promise<PlatformResult> {
+    const usable = usableByPlatform.get(platform);
+    if (usable?.kind === "needs_reconnect") {
+      // Connected, but the token is dead: never call the provider with it.
+      return { platform, connected: true, analyticsAvailable: false, metrics: null, needsReconnect: true };
+    }
     const token = tokenByPlatform.get(platform);
-    const connected = !!token?.connected;
-    if (!connected || !token?.accessToken) {
-      return { platform, connected: false, analyticsAvailable: false, metrics: null };
+    if (!token) {
+      return { platform, connected: false, analyticsAvailable: false, metrics: null, needsReconnect: false };
     }
 
     const cacheKey = wsKey(workspaceId, providerMetricsKey(platform, 28));
@@ -106,10 +130,10 @@ async function buildDashboardSummary(
         "dashboard: provider metrics",
       );
       // analyticsAvailable only with the real analytics/insights scope AND a reported period metric.
-      return { platform, connected: true, analyticsAvailable: hasScope && hasMetricSignal(metrics), metrics };
+      return { platform, connected: true, analyticsAvailable: hasScope && hasMetricSignal(metrics), metrics, needsReconnect: false };
     } catch (err) {
       req.log.error({ err, platform }, "dashboard: normalized metrics failed");
-      return { platform, connected: true, analyticsAvailable: false, metrics: null };
+      return { platform, connected: true, analyticsAvailable: false, metrics: null, needsReconnect: false };
     }
   }
 
@@ -152,6 +176,7 @@ async function buildDashboardSummary(
     connected: r.connected,
     analyticsAvailable: r.analyticsAvailable,
     metrics: r.metrics ? roundedMetrics(r.metrics) : null,
+    needsReconnect: r.needsReconnect,
   }));
 
   // Totals only use values the providers actually reported: unknown (null) is skipped,

@@ -197,6 +197,49 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
     expect(decryptToken(rows[0]!.accessToken)).toBe("second-access");
   });
 
+  async function seedDeadToken(platform: string, workspaceId = "ws-test-1"): Promise<void> {
+    await handle.pool.query(
+      `INSERT INTO tokens (workspace_id, platform, account_name, access_token, connected, status, status_reason, refresh_failures)
+       VALUES ($1, $2, 'old', 'old-cipher', true, 'needs_reconnect', 'revoked', 3)`,
+      [workspaceId, platform],
+    );
+  }
+
+  async function healthOf(platform: string, workspaceId = "ws-test-1") {
+    const { rows } = await handle.pool.query(
+      "SELECT status, status_reason, refresh_failures FROM tokens WHERE workspace_id = $1 AND platform = $2",
+      [workspaceId, platform],
+    );
+    return rows;
+  }
+
+  it("a successful OAuth callback heals a needs_reconnect row (status active, reason null, failures 0)", async () => {
+    await seedDeadToken("youtube");
+    const installed = installFetchMock({ routes: youtubeFetchRoutes({ accessToken: "healed", refreshToken: "r" }) });
+    const state = await obtainState("youtube");
+    const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+
+    expect(new URL(res.headers["location"] as string).searchParams.get("oauth_status")).toBe("success");
+    expect(await healthOf("youtube")).toEqual([{ status: "active", status_reason: null, refresh_failures: 0 }]);
+  });
+
+  it("a successful manual connect heals a needs_reconnect row", async () => {
+    await seedDeadToken("youtube");
+    const installed = installFetchMock({
+      routes: [{ match: (url) => url.includes("youtube/v3/channels"), respond: () => ({ body: { items: [{ id: "UC" }] } }) }],
+    });
+    const res = await request(app)
+      .post("/api/auth/youtube/connect")
+      .set("Authorization", bearerForUser({ sub: "user-1" }))
+      .set("X-Workspace-Id", "ws-test-1")
+      .send({ accessToken: "manual-token", accountName: "Manual" });
+    installed.restore();
+
+    expect(res.status).toBe(200);
+    expect(await healthOf("youtube")).toEqual([{ status: "active", status_reason: null, refresh_failures: 0 }]);
+  });
+
   it("binds the token to the workspace the nonce was issued for", async () => {
     const installed = installFetchMock({ routes: youtubeFetchRoutes({ accessToken: "a", channelTitle: "A Channel" }) });
     const state = await obtainState("youtube", "ws-A");

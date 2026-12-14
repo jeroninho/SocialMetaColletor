@@ -38,6 +38,10 @@ async function upsertToken(workspaceId: string, values: TokenUpsertValues): Prom
         expiresAt: values.expiresAt,
         connected: values.connected,
         scope: values.scope,
+        // A fresh connect always heals the connection (spec 5.7).
+        status: "active",
+        statusReason: null,
+        refreshFailures: 0,
         connectedAt: sql`now()`,
         updatedAt: sql`now()`,
       },

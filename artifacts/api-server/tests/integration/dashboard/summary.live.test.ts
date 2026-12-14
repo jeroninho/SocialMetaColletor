@@ -142,6 +142,64 @@ describe.skipIf(!liveAvailable)("GET /api/dashboard/summary — live Postgres, w
     expect(res.body).toEqual({ error: "not_connected", platform: "youtube" });
   });
 
+  it("refreshes an expired YouTube token before the provider call (single read point, spec 5.2)", async () => {
+    const prevId = process.env["YOUTUBE_CLIENT_ID"];
+    const prevSecret = process.env["YOUTUBE_CLIENT_SECRET"];
+    process.env["YOUTUBE_CLIENT_ID"] = "dash-test-client";
+    process.env["YOUTUBE_CLIENT_SECRET"] = "dash-test-secret";
+    try {
+      await seedToken("ws-a", "youtube", {
+        refreshToken: encryptToken("dash-refresh"),
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+      const installed = installFetchMock({
+        routes: [
+          {
+            match: (url) => url === "https://oauth2.googleapis.com/token",
+            respond: () => ({ body: { access_token: "dash-new-access", expires_in: 3599 } }),
+          },
+          { match: () => true, respond: () => ({ status: 500, body: {} }) },
+        ],
+      });
+      const res = await asUser("ua", "ws-a").get("/api/dashboard/summary");
+      installed.restore();
+
+      expect(res.status).toBe(200);
+      const tokenCall = installed.calls.findIndex((c) => c.url === "https://oauth2.googleapis.com/token");
+      const providerCalls = installed.calls
+        .map((c, i) => ({ ...c, i }))
+        .filter((c) => c.url.includes("googleapis.com/youtube") || c.url.includes("youtubeanalytics"));
+      expect(tokenCall).toBe(0);
+      expect(providerCalls.length).toBeGreaterThan(0);
+      for (const c of providerCalls) {
+        expect(c.i).toBeGreaterThan(tokenCall);
+        const auth = (c.init?.headers as Record<string, string> | undefined)?.["Authorization"];
+        expect(auth).toBe("Bearer dash-new-access");
+      }
+      const yt = res.body.platformBreakdown.find((p: { platform: string }) => p.platform === "youtube");
+      expect(yt.connected).toBe(true);
+      expect(yt.needsReconnect).toBe(false);
+    } finally {
+      if (prevId === undefined) delete process.env["YOUTUBE_CLIENT_ID"];
+      else process.env["YOUTUBE_CLIENT_ID"] = prevId;
+      if (prevSecret === undefined) delete process.env["YOUTUBE_CLIENT_SECRET"];
+      else process.env["YOUTUBE_CLIENT_SECRET"] = prevSecret;
+    }
+  });
+
+  it("a needs_reconnect token makes no provider call and is reported as connected + needsReconnect", async () => {
+    await seedToken("ws-a", "youtube", { status: "needs_reconnect", statusReason: "revoked" });
+    const installed = installFetchMock({ routes: [{ match: () => true, respond: () => ({ status: 500, body: {} }) }] });
+    const res = await asUser("ua", "ws-a").get("/api/dashboard/summary");
+    installed.restore();
+
+    expect(res.status).toBe(200);
+    expect(installed.calls).toHaveLength(0);
+    const yt = res.body.platformBreakdown.find((p: { platform: string }) => p.platform === "youtube");
+    expect(yt).toEqual({ platform: "youtube", connected: true, analyticsAvailable: false, metrics: null, needsReconnect: true });
+    expect(res.body.connectedPlatforms).toBe(1);
+  });
+
   it("enforces a unique constraint on (workspace_id, platform) but allows the same platform in two workspaces", async () => {
     await seedToken("ws-a", "youtube");
     await seedToken("ws-b", "youtube");

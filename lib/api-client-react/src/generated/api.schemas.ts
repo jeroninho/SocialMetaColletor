@@ -278,6 +278,8 @@ export interface PlatformBreakdown {
   analyticsAvailable: boolean;
   /** null when the platform is not connected in the workspace or the provider call failed */
   metrics: NormalizedPlatformMetrics | null;
+  /** true when an account is connected but its token can no longer be used; the user must reconnect */
+  needsReconnect?: boolean;
 }
 
 export interface DashboardSummary {

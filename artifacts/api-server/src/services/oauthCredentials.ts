@@ -23,9 +23,20 @@ const CREDS_FALLBACK_PLATFORM: Record<string, string> = {
   ga4: "youtube",
 };
 
-export async function getCreds(platform: string): Promise<{ clientId: string; clientSecret: string } | null> {
+/** Anything that can run a select: the global `db` or a transaction handle. */
+type Executor = Pick<typeof db, "select">;
+
+/**
+ * `executor` lets a caller holding a transaction (e.g. the token refresh under
+ * a row lock) read on its own connection instead of taking a second one from
+ * the pool.
+ */
+export async function getCreds(
+  platform: string,
+  executor: Executor = db,
+): Promise<{ clientId: string; clientSecret: string } | null> {
   try {
-    const [row] = await db
+    const [row] = await executor
       .select()
       .from(oauthCredentialsTable)
       .where(eq(oauthCredentialsTable.platform, platform))
@@ -48,7 +59,7 @@ export async function getCreds(platform: string): Promise<{ clientId: string; cl
   const sibling = CREDS_FALLBACK_PLATFORM[platform];
   if (sibling) {
     try {
-      const [row] = await db
+      const [row] = await executor
         .select()
         .from(oauthCredentialsTable)
         .where(eq(oauthCredentialsTable.platform, sibling))

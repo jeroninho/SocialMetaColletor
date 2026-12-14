@@ -782,6 +782,12 @@ export const GetDashboardSummaryResponse = zod.object({
         .describe(
           "null when the platform is not connected in the workspace or the provider call failed",
         ),
+      needsReconnect: zod
+        .boolean()
+        .optional()
+        .describe(
+          "true when an account is connected but its token can no longer be used; the user must reconnect",
+        ),
     }),
   ),
   lastSyncAt: zod.coerce.date().optional(),

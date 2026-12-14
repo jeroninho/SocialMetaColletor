@@ -14,8 +14,10 @@ import { encryptToken, decryptToken } from "../../../src/utils/crypto.js";
 import { bearerForUser } from "../../utils/auth-headers.js";
 import { createLiveDb, isLiveDbAvailable, type LiveDbHandle } from "../../utils/live-db.js";
 
-const { dbRef } = vi.hoisted(() => ({
+const { dbRef, credsMode } = vi.hoisted(() => ({
   dbRef: { current: null as LiveDbHandle["db"] | null },
+  /** `real: true` runs the real getCreds (DB row lookup) instead of the stub. */
+  credsMode: { real: false },
 }));
 
 vi.mock("@workspace/db", async () => {
@@ -28,9 +30,18 @@ vi.mock("@workspace/db", async () => {
   });
 });
 
-vi.mock("../../../src/services/oauthCredentials.js", () => ({
-  getCreds: vi.fn(async () => ({ clientId: "test-client-id", clientSecret: "test-client-secret" })),
-}));
+vi.mock("../../../src/services/oauthCredentials.js", async () => {
+  const actual = await vi.importActual<typeof import("../../../src/services/oauthCredentials.js")>(
+    "../../../src/services/oauthCredentials.js",
+  );
+  return {
+    getCreds: vi.fn(async (...args: Parameters<typeof actual.getCreds>) =>
+      credsMode.real
+        ? actual.getCreds(...args)
+        : { clientId: "test-client-id", clientSecret: "test-client-secret" },
+    ),
+  };
+});
 
 type Lifecycle = typeof import("../../../src/services/tokenLifecycle.js");
 
@@ -78,13 +89,16 @@ describe.skipIf(!liveAvailable)("token lifecycle — live Postgres", () => {
     return rows[0];
   }
 
+  let googleBodies: URLSearchParams[] = [];
+
   function stubGoogle(respond: () => Promise<Response> | Response) {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: unknown) => {
+      vi.fn(async (input: unknown, init?: RequestInit) => {
         const url = String(input);
         if (url === GOOGLE_TOKEN_URL) {
           googleCalls += 1;
+          googleBodies.push(new URLSearchParams(String(init?.body ?? "")));
           return respond();
         }
         throw new Error(`unexpected fetch to ${url}`);
@@ -112,11 +126,14 @@ describe.skipIf(!liveAvailable)("token lifecycle — live Postgres", () => {
 
   beforeEach(async () => {
     googleCalls = 0;
+    googleBodies = [];
+    credsMode.real = false;
     await handle.pool.query("DELETE FROM tokens");
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete process.env["TOKEN_REFRESH_LOCK_TIMEOUT_MS"];
   });
 
   afterAll(async () => {
@@ -235,5 +252,88 @@ describe.skipIf(!liveAvailable)("token lifecycle — live Postgres", () => {
     expect(res.status).toBe(409);
     expect(res.body).toEqual({ error: "needs_reconnect", platform: "youtube", reason: "revoked" });
     expect(googleCalls).toBe(0);
+  });
+
+  it("with the REAL getCreds and more callers than pool connections, refreshes once and never deadlocks", async () => {
+    // Regression: the lock holder used to read the creds on a second pool
+    // connection while every other connection sat blocked on FOR UPDATE.
+    credsMode.real = true;
+    const { oauthCredentialsTable } = await import("@workspace/db");
+    const [cred] = await handle.db
+      .insert(oauthCredentialsTable)
+      .values({ platform: "youtube", clientId: encryptToken("db-client-id"), clientSecret: encryptToken("db-client-secret") })
+      .returning({ id: oauthCredentialsTable.id });
+    try {
+      const id = await seedToken("youtube");
+      stubGoogle(async () => {
+        await new Promise((r) => setTimeout(r, 250));
+        return jsonResponse({ access_token: "new-access", expires_in: 3599 });
+      });
+
+      const poolMax = (handle.pool as unknown as { options: { max: number } }).options.max;
+      const callers = poolMax * 2 + 2;
+      const results = await Promise.all(
+        Array.from({ length: callers }, () => lifecycle.getUsableToken(WS, "youtube")),
+      );
+
+      expect(callers).toBeGreaterThan(poolMax);
+      expect(googleCalls).toBe(1);
+      // The real getCreds read the panel row (decrypted) on the transaction's connection.
+      expect(googleBodies[0]!.get("client_id")).toBe("db-client-id");
+      expect(googleBodies[0]!.get("client_secret")).toBe("db-client-secret");
+      for (const r of results) {
+        expect(r.kind).toBe("ok");
+        if (r.kind === "ok") expect(decryptToken(r.token.accessToken)).toBe("new-access");
+      }
+      expect(decryptToken((await readRow(id)).access_token)).toBe("new-access");
+    } finally {
+      await handle.pool.query("DELETE FROM oauth_credentials WHERE id = $1", [cred!.id]);
+    }
+  });
+
+  it("backs off after a transient failure: an immediate second call makes no Google request", async () => {
+    const id = await seedToken("youtube", { expiresAt: new Date(Date.now() + 2 * 60_000) });
+    stubGoogle(() => jsonResponse({ error: "backendError" }, 503));
+
+    expect((await lifecycle.getUsableToken(WS, "youtube")).kind).toBe("ok");
+    expect(googleCalls).toBe(1);
+
+    const second = await lifecycle.getUsableToken(WS, "youtube");
+    expect(second.kind).toBe("ok");
+    if (second.kind === "ok") expect(decryptToken(second.token.accessToken)).toBe("old-access");
+    expect(googleCalls).toBe(1);
+    const row = await readRow(id);
+    expect(row.refresh_failures).toBe(1);
+    expect(row.status).toBe("active");
+  });
+
+  it("waiters give up after lock_timeout: current token if still valid, needs_reconnect (not persisted) if expired", async () => {
+    process.env["TOKEN_REFRESH_LOCK_TIMEOUT_MS"] = "300";
+    stubGoogle(() => jsonResponse({ access_token: "never", expires_in: 3599 }));
+    const validId = await seedToken("youtube", { expiresAt: new Date(Date.now() + 2 * 60_000) });
+    const expiredId = await seedToken("ga4");
+
+    const holder = await handle.pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM tokens WHERE id = ANY($1) FOR UPDATE", [[validId, expiredId]]);
+
+      const started = Date.now();
+      const [valid, expired] = await Promise.all([
+        lifecycle.getUsableToken(WS, "youtube"),
+        lifecycle.getUsableToken(WS, "ga4"),
+      ]);
+      expect(Date.now() - started).toBeLessThan(5_000);
+
+      expect(valid.kind).toBe("ok");
+      if (valid.kind === "ok") expect(decryptToken(valid.token.accessToken)).toBe("old-access");
+      expect(expired).toEqual({ kind: "needs_reconnect", reason: "expired" });
+      expect(googleCalls).toBe(0);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    const row = await readRow(expiredId);
+    expect(row.status).toBe("active");
   });
 });

@@ -42,7 +42,8 @@ vi.mock("@workspace/db", async () => {
   const fakeDb = {
     select: selectChain,
     update,
-    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ select: selectChain, update }),
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({ select: selectChain, update, execute: async () => undefined }),
   };
   return { ...actual, db: fakeDb };
 });
@@ -51,7 +52,7 @@ vi.mock("../../../src/services/oauthCredentials.js", () => ({
   getCreds: vi.fn(async () => ({ clientId: "cid", clientSecret: "csecret" })),
 }));
 
-const { getUsableToken, PermanentRefreshError, getRefresher } = await import(
+const { getUsableToken, PermanentRefreshError, getRefresher, transientBackoffMs } = await import(
   "../../../src/services/tokenLifecycle.js"
 );
 const { makeGoogleRefresher, googleRefresher } = await import("../../../src/services/refreshers/google.js");
@@ -138,6 +139,38 @@ describe("getUsableToken — refresh margin (Google: 5 minutes)", () => {
     expect(getRefresher("ga4")).toBe(googleRefresher);
     expect(getRefresher("tiktok")).toBeUndefined();
     expect(googleRefresher.marginMs).toBe(5 * 60_000);
+  });
+});
+
+describe("getUsableToken — transient backoff", () => {
+  it("grows from 30s and caps at the 15-minute sweep interval", () => {
+    expect(transientBackoffMs(0)).toBe(0);
+    expect(transientBackoffMs(1)).toBe(30_000);
+    expect(transientBackoffMs(2)).toBe(60_000);
+    expect(transientBackoffMs(3)).toBe(120_000);
+    expect(transientBackoffMs(20)).toBe(15 * 60_000);
+  });
+
+  it("does not call Google again right after a transient failure (token still valid → ok)", async () => {
+    store.row = tokenRow({ expiresAt: minutes(2), refreshFailures: 1, updatedAt: new Date(NOW.getTime() - 10_000) });
+    const result = await getUsableToken("ws-1", "youtube", NOW);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.kind).toBe("ok");
+    expect(store.updates).toHaveLength(0);
+  });
+
+  it("answers needs_reconnect/expired without persisting when backing off on an expired token", async () => {
+    store.row = tokenRow({ expiresAt: minutes(-1), refreshFailures: 1, updatedAt: new Date(NOW.getTime() - 10_000) });
+    const result = await getUsableToken("ws-1", "youtube", NOW);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result).toEqual({ kind: "needs_reconnect", reason: "expired" });
+    expect(store.updates).toHaveLength(0);
+  });
+
+  it("retries once the backoff window has passed", async () => {
+    store.row = tokenRow({ expiresAt: minutes(2), refreshFailures: 1, updatedAt: new Date(NOW.getTime() - 31_000) });
+    await getUsableToken("ws-1", "youtube", NOW);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

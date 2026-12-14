@@ -25,6 +25,24 @@ export type UsableToken =
   | { kind: "needs_reconnect"; reason: string }
   | { kind: "not_connected" };
 
+/** Bound on how long a caller waits for another caller's refresh (row lock). */
+const DEFAULT_LOCK_TIMEOUT_MS = 15_000;
+/** Transient-failure backoff: 30s, 60s, 120s ... capped at the 15-minute sweep interval. */
+export const TRANSIENT_BACKOFF_BASE_MS = 30_000;
+export const TRANSIENT_BACKOFF_MAX_MS = 15 * 60_000;
+/** Postgres `lock_not_available` (raised when `lock_timeout` expires). */
+const PG_LOCK_NOT_AVAILABLE = "55P03";
+
+function lockTimeoutMs(): number {
+  const raw = Number(process.env["TOKEN_REFRESH_LOCK_TIMEOUT_MS"]);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_LOCK_TIMEOUT_MS;
+}
+
+export function transientBackoffMs(refreshFailures: number): number {
+  if (refreshFailures <= 0) return 0;
+  return Math.min(TRANSIENT_BACKOFF_BASE_MS * 2 ** (refreshFailures - 1), TRANSIENT_BACKOFF_MAX_MS);
+}
+
 /** Margin of a platform; platforms without a refresher only react once expired. */
 function marginFor(platform: string): number {
   return getRefresher(platform)?.marginMs ?? 0;
@@ -41,6 +59,22 @@ function isExpired(token: Token, now: Date): boolean {
 
 function isUnusable(token: Token | undefined): boolean {
   return !token?.connected || !token.accessToken;
+}
+
+/** True while the last transient failure is inside its backoff window. */
+function inBackoff(token: Token, now: Date): boolean {
+  const failures = token.refreshFailures ?? 0;
+  if (failures <= 0 || !token.updatedAt) return false;
+  return now.getTime() - token.updatedAt.getTime() < transientBackoffMs(failures);
+}
+
+/**
+ * Outcome when the token could not be refreshed right now but is not dead:
+ * the current token while it still works, otherwise needs_reconnect (not persisted).
+ */
+function transientOutcome(token: Token, now: Date): UsableToken {
+  if (isExpired(token, now)) return { kind: "needs_reconnect", reason: "expired" };
+  return { kind: "ok", token };
 }
 
 async function markNeedsReconnect(
@@ -70,19 +104,33 @@ export async function getUsableToken(
   now: Date = new Date(),
 ): Promise<UsableToken> {
   const token = await getWorkspaceToken(workspaceId, platform);
+  return resolveUsableToken(token, now);
+}
+
+/**
+ * Same as `getUsableToken`, for a row the caller already read (e.g. the
+ * dashboard, which lists every token of the workspace in one query).
+ */
+export async function resolveUsableToken(
+  token: Token | undefined,
+  now: Date = new Date(),
+): Promise<UsableToken> {
   if (!token || isUnusable(token)) return { kind: "not_connected" };
 
   if (token.status === "needs_reconnect") {
     return { kind: "needs_reconnect", reason: token.statusReason ?? "expired" };
   }
 
-  const refresher = getRefresher(platform);
-  if (isFresh(token, marginFor(platform), now)) return { kind: "ok", token };
+  const refresher = getRefresher(token.platform);
+  if (isFresh(token, marginFor(token.platform), now)) return { kind: "ok", token };
 
   if (!refresher) {
     // Only reachable once expired (margin 0): no way to renew (spec 5.7).
     return markNeedsReconnect(db, token, "expired", now);
   }
+
+  // Cheap pre-check: a recent transient failure means no new attempt yet.
+  if (inBackoff(token, now)) return transientOutcome(token, now);
 
   return refreshTokenLocked(token.id, now);
 }
@@ -90,10 +138,41 @@ export async function getUsableToken(
 /**
  * Refreshes one token under a row lock (`SELECT … FOR UPDATE`), so concurrent
  * callers (and other instances) wait and then reread the refreshed row instead
- * of calling the provider again.
+ * of calling the provider again. Every query of the lock holder runs on the
+ * transaction's own connection (no second pool connection while locked), and
+ * waiters give up after `lock_timeout`.
  */
 export async function refreshTokenLocked(tokenId: number, now: Date = new Date()): Promise<UsableToken> {
+  try {
+    return await refreshInTransaction(tokenId, now);
+  } catch (err) {
+    // Lock wait timed out (or the transaction failed): never block the caller,
+    // answer from the current row without touching it.
+    const code = (err as { code?: string; cause?: { code?: string } })?.code
+      ?? (err as { cause?: { code?: string } })?.cause?.code;
+    const [row] = await db.select().from(tokensTable).where(eq(tokensTable.id, tokenId)).limit(1);
+    logger.warn(
+      {
+        platform: row?.platform,
+        workspaceId: row?.workspaceId,
+        result: code === PG_LOCK_NOT_AVAILABLE ? "lock_timeout" : "refresh_error",
+        error: err instanceof Error ? err.message : "unknown",
+      },
+      "token lifecycle: refresh not completed, using current token state",
+    );
+    if (!row || isUnusable(row)) return { kind: "not_connected" };
+    if (row.status === "needs_reconnect") {
+      return { kind: "needs_reconnect", reason: row.statusReason ?? "expired" };
+    }
+    return transientOutcome(row, now);
+  }
+}
+
+async function refreshInTransaction(tokenId: number, now: Date): Promise<UsableToken> {
   return db.transaction(async (tx) => {
+    // SET LOCAL does not accept bind parameters; the value is a validated integer.
+    await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${lockTimeoutMs()}ms'`));
+
     const [row] = await tx
       .select()
       .from(tokensTable)
@@ -114,9 +193,13 @@ export async function refreshTokenLocked(tokenId: number, now: Date = new Date()
       return { kind: "ok", token: row } as const;
     }
 
+    // Someone else just failed transiently: back off instead of calling the provider again.
+    if (inBackoff(row, now)) return transientOutcome(row, now);
+
     const log = { platform: row.platform, workspaceId: row.workspaceId };
     try {
-      const creds = await getCreds(row.platform);
+      // Read on the transaction's connection: the lock holder must not need a second one.
+      const creds = await getCreds(row.platform, tx);
       if (!creds) throw new Error("oauth_not_configured");
 
       const plain: Token = {
@@ -147,17 +230,16 @@ export async function refreshTokenLocked(tokenId: number, now: Date = new Date()
       if (err instanceof PermanentRefreshError) {
         return markNeedsReconnect(tx, row, err.reason, now);
       }
-      // Transient: keep `active`, count the failure, retry on the next use/sweep.
+      // Transient: keep `active`, count the failure and stamp updatedAt (starts the backoff).
       await tx
         .update(tokensTable)
         .set({ refreshFailures: sql`${tokensTable.refreshFailures} + 1`, updatedAt: now })
         .where(eq(tokensTable.id, row.id));
       logger.warn(
         { ...log, result: "transient_failure", error: err instanceof Error ? err.message : "unknown" },
-        "token lifecycle: refresh failed, will retry",
+        "token lifecycle: refresh failed, will retry after backoff",
       );
-      if (isExpired(row, now)) return { kind: "needs_reconnect", reason: "expired" } as const;
-      return { kind: "ok", token: row } as const;
+      return transientOutcome(row, now);
     }
   });
 }

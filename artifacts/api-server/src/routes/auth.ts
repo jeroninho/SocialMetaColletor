@@ -62,6 +62,10 @@ async function upsertConnectToken(
         expiresAt: null,
         connected: true,
         scope: null,
+        // A fresh connect always heals the connection (spec 5.7).
+        status: "active",
+        statusReason: null,
+        refreshFailures: 0,
         connectedAt: sql`now()`,
         updatedAt: sql`now()`,
       },

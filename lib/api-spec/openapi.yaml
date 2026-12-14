@@ -1454,6 +1454,9 @@ components:
           oneOf:
             - $ref: "#/components/schemas/NormalizedPlatformMetrics"
             - type: "null"
+        needsReconnect:
+          type: boolean
+          description: true when an account is connected but its token can no longer be used; the user must reconnect
       required:
         - platform
         - connected
