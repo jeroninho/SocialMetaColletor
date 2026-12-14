@@ -18,6 +18,9 @@ vi.mock("@workspace/db", async () => {
   };
 });
 
+// The mocked db has no oauth_flows table: use the in-memory flow store.
+vi.mock("../../../../src/services/oauthFlows.js", () => import("../../../../tests/utils/fake-oauth-flows.js"));
+
 let app: Express;
 
 beforeAll(async () => {

@@ -5,6 +5,7 @@ import type { Express } from "express";
 import { decryptToken } from "../../../../src/utils/crypto.js";
 import { registerMembership, testMemberships } from "../../../utils/memberships.js";
 import { installFetchMock } from "../../../../src/test/fetchMock.js";
+import { createHash } from "crypto";
 
 interface CapturedToken {
   workspaceId: string;
@@ -26,9 +27,11 @@ vi.mock("@workspace/db", async () => {
     db: {
       delete: () => ({ where: async () => undefined }),
       insert: () => ({
-        values: async (row: CapturedToken) => {
+        // upsertToken chains .onConflictDoUpdate() after .values().
+        values: (row: CapturedToken) => {
           captured.last = row;
-          return undefined;
+          const done = Promise.resolve(undefined);
+          return Object.assign(done, { onConflictDoUpdate: () => done });
         },
       }),
       select: () => ({
@@ -37,6 +40,9 @@ vi.mock("@workspace/db", async () => {
     },
   };
 });
+
+// The mocked db has no oauth_flows table: use the in-memory flow store.
+vi.mock("../../../../src/services/oauthFlows.js", () => import("../../../../tests/utils/fake-oauth-flows.js"));
 
 let app: Express;
 
@@ -48,6 +54,8 @@ beforeAll(async () => {
   process.env["FACEBOOK_CLIENT_SECRET"] = "fb-test-secret";
   process.env["INSTAGRAM_CLIENT_ID"] = "ig-test-client";
   process.env["INSTAGRAM_CLIENT_SECRET"] = "ig-test-secret";
+  process.env["TWITTER_CLIENT_ID"] = "tw-test-client";
+  process.env["TWITTER_CLIENT_SECRET"] = "tw-test-secret";
   const { buildTestApp } = await import("../../../utils/test-app.js");
   app = await buildTestApp();
 });
@@ -64,6 +72,8 @@ afterAll(() => {
     "FACEBOOK_CLIENT_SECRET",
     "INSTAGRAM_CLIENT_ID",
     "INSTAGRAM_CLIENT_SECRET",
+    "TWITTER_CLIENT_ID",
+    "TWITTER_CLIENT_SECRET",
   ]) {
     delete process.env[k];
   }
@@ -327,4 +337,68 @@ describe("OAuth workspace binding (mocked)", () => {
     expect(res.status).toBe(403);
     expect(res.body.error).toBe("forbidden");
   });
+});
+
+describe("PKCE S256 on the connect redirect and the code exchange", () => {
+  const cases = [
+    {
+      platform: "youtube",
+      tokenUrl: "oauth2.googleapis.com/token",
+      profileUrl: "youtube/v3/channels",
+      profileBody: { items: [] },
+    },
+    {
+      platform: "ga4",
+      tokenUrl: "oauth2.googleapis.com/token",
+      profileUrl: "analyticsadmin.googleapis.com",
+      profileBody: { accountSummaries: [] },
+    },
+    {
+      platform: "twitter",
+      tokenUrl: "api.twitter.com/2/oauth2/token",
+      profileUrl: "api.twitter.com/2/users/me",
+      profileBody: { data: { name: "X User" } },
+    },
+  ] as const;
+
+  for (const c of cases) {
+    it(`${c.platform}: sends an S256 challenge and exchanges the code with the matching stored verifier`, async () => {
+      const connect = await request(app)
+        .get(`/api/auth/${c.platform}/connect?nonce=${await connectNonce(app)}`)
+        .redirects(0);
+      expect(connect.status).toBe(302);
+      const authUrl = new URL(connect.headers["location"] as string);
+      const state = authUrl.searchParams.get("state")!;
+      const challenge = authUrl.searchParams.get("code_challenge");
+      expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
+      expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(challenge).not.toBe(state);
+      if (c.platform !== "twitter") {
+        expect(authUrl.searchParams.get("access_type")).toBe("offline");
+        expect(authUrl.searchParams.get("prompt")).toBe("consent");
+      }
+
+      const installed = installFetchMock({
+        routes: [
+          {
+            match: (url) => url.includes(c.tokenUrl),
+            respond: () => ({ body: { access_token: "pkce-access", expires_in: 3600, scope: "s" } }),
+          },
+          { match: (url) => url.includes(c.profileUrl), respond: () => ({ body: c.profileBody }) },
+        ],
+      });
+      const res = await request(app)
+        .get(`/api/auth/${c.platform}/callback?code=c&state=${state}`)
+        .redirects(0);
+      installed.restore();
+
+      expect(new URL(res.headers["location"] as string).searchParams.get("oauth_status")).toBe("success");
+      const exchange = installed.calls.find((call) => call.url.includes(c.tokenUrl))!;
+      const body = new URLSearchParams(String(exchange.init!.body));
+      const verifier = body.get("code_verifier");
+      expect(verifier).toBeTruthy();
+      expect(verifier).not.toBe(state);
+      expect(createHash("sha256").update(verifier!).digest("base64url")).toBe(challenge);
+    });
+  }
 });

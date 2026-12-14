@@ -40,3 +40,24 @@ export function decryptToken(ciphertext: string): string {
 
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }
+
+/**
+ * Lenient variants used by the OAuth routes: when TOKEN_SECRET is missing or
+ * invalid, encryption falls back to storing the plaintext, and decryption
+ * returns the input unchanged (so such rows remain readable).
+ */
+export function safeEncrypt(plaintext: string): string {
+  try {
+    return encryptToken(plaintext);
+  } catch {
+    return plaintext;
+  }
+}
+
+export function safeDecrypt(ciphertext: string): string {
+  try {
+    return decryptToken(ciphertext);
+  } catch {
+    return ciphertext;
+  }
+}
