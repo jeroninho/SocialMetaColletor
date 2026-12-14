@@ -1,9 +1,9 @@
-import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, not, or, sql } from "drizzle-orm";
 import { db, tokensTable, type Token } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { deleteStaleOauthFlows } from "./oauthFlows.js";
 // Importing the lifecycle registers the Google refresher (youtube, ga4).
-import { getRefresher, inBackoff, refreshTokenLocked, refresherPlatforms } from "./tokenLifecycle.js";
+import { getRefresher, inBackoffSql, refreshTokenLocked, refresherPlatforms } from "./tokenLifecycle.js";
 
 /** Sweep interval; also the lookahead added to each platform's margin. */
 export const SWEEP_INTERVAL_MS = 15 * 60_000;
@@ -24,14 +24,14 @@ const NOT_RAN: SweepResult = { ran: false, refreshed: 0, failed: 0, markedReconn
 
 type Executor = Pick<typeof db, "select">;
 
-async function selectCandidates(executor: Executor, now: Date): Promise<Token[]> {
+async function selectCandidates(executor: Executor, now: Date, batchSize: number): Promise<Token[]> {
   const platforms = refresherPlatforms();
   if (platforms.length === 0) return [];
   const perPlatform = platforms.map((platform) => {
     const cutoff = new Date(now.getTime() + (getRefresher(platform)?.marginMs ?? 0) + SWEEP_INTERVAL_MS);
     return and(eq(tokensTable.platform, platform), lt(tokensTable.expiresAt, cutoff));
   });
-  const rows = await executor
+  return executor
     .select()
     .from(tokensTable)
     .where(
@@ -40,12 +40,12 @@ async function selectCandidates(executor: Executor, now: Date): Promise<Token[]>
         isNotNull(tokensTable.refreshToken),
         inArray(tokensTable.platform, platforms),
         or(...perPlatform),
+        // Before the LIMIT: rows in backoff must not fill the batch and starve healthy ones.
+        not(inBackoffSql(now)),
       ),
     )
     .orderBy(tokensTable.expiresAt)
-    .limit(SWEEP_BATCH_SIZE);
-  // Transient backoff is applied by the lifecycle's own helper.
-  return rows.filter((row) => !inBackoff(row, now));
+    .limit(batchSize);
 }
 
 /**
@@ -71,7 +71,10 @@ async function refreshAndClassify(before: Token, now: Date): Promise<"refreshed"
  * Tokens are processed sequentially: the lock transaction holds one pool
  * connection and each refresh takes one more.
  */
-export async function runTokenSweep(now: Date = new Date()): Promise<SweepResult> {
+export async function runTokenSweep(
+  now: Date = new Date(),
+  opts: { batchSize?: number } = {},
+): Promise<SweepResult> {
   return db.transaction(async (tx) => {
     const lock = await tx.execute(sql`SELECT pg_try_advisory_xact_lock(${TOKEN_SWEEP_LOCK_ID}) AS locked`);
     if (!(lock.rows[0] as { locked?: boolean } | undefined)?.locked) {
@@ -80,7 +83,7 @@ export async function runTokenSweep(now: Date = new Date()): Promise<SweepResult
     }
 
     const result: SweepResult = { ran: true, refreshed: 0, failed: 0, markedReconnect: 0, flowsDeleted: 0 };
-    const candidates = await selectCandidates(tx, now);
+    const candidates = await selectCandidates(tx, now, opts.batchSize ?? SWEEP_BATCH_SIZE);
 
     for (const token of candidates) {
       try {

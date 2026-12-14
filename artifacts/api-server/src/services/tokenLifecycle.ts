@@ -62,6 +62,21 @@ function isUnusable(token: Token | undefined): boolean {
   return !token?.connected || !token.accessToken;
 }
 
+/**
+ * SQL twin of `inBackoff` (same rule: refresh_failures > 0 and
+ * now - updated_at < min(base * 2^(failures-1), max)), built from the same
+ * constants so the sweep can exclude backoff rows before applying its LIMIT.
+ * The exponent is clamped (2^30 * base is far above the cap) to avoid float overflow.
+ * `now` is bound as UTC, matching how Drizzle stores `timestamp` columns.
+ */
+export function inBackoffSql(now: Date) {
+  return sql<boolean>`(${tokensTable.refreshFailures} > 0
+    AND ${tokensTable.updatedAt} IS NOT NULL
+    AND (${now.toISOString()}::timestamp - ${tokensTable.updatedAt})
+      < LEAST(${TRANSIENT_BACKOFF_BASE_MS}::float8 * power(2, LEAST(${tokensTable.refreshFailures} - 1, 30)),
+              ${TRANSIENT_BACKOFF_MAX_MS}::float8) * interval '1 millisecond')`;
+}
+
 /** True while the last transient failure is inside its backoff window. */
 export function inBackoff(token: Token, now: Date): boolean {
   const failures = token.refreshFailures ?? 0;

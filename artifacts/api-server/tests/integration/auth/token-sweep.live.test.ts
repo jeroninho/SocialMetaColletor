@@ -163,6 +163,54 @@ describe.skipIf(!liveAvailable)("token sweep — live Postgres", () => {
     expect((await readRow(dead)).status).toBe("needs_reconnect");
   });
 
+  it("tokens in backoff never starve healthy ones: more backoff rows than the batch size, one healthy token", async () => {
+    // Backoff rows expire sooner, so they sort first by expires_at and would fill the whole batch.
+    const wsIds: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const ws = `sweep-ws-bo${i}-${SUFFIX}`;
+      wsIds.push(ws);
+      await handle.pool.query("INSERT INTO workspaces (id, name, created_by) VALUES ($1, $1, $2)", [ws, USER]);
+      await seedToken(ws, "youtube", {
+        expiresAt: new Date(Date.now() + 2 * MIN),
+        refreshFailures: 3,
+        updatedAt: new Date(),
+      });
+    }
+    const healthy = await seedToken(WS_A, "youtube", { expiresAt: new Date(Date.now() + 10 * MIN) });
+    stubGoogle(okGoogle);
+
+    const result = await sweep.runTokenSweep(new Date(), { batchSize: 3 });
+
+    expect(result).toMatchObject({ ran: true, refreshed: 1, failed: 0, markedReconnect: 0 });
+    expect(googleCalls).toBe(1);
+    expect((await readRow(healthy)).last_refreshed_at).not.toBeNull();
+    await handle.pool.query("DELETE FROM workspaces WHERE id = ANY($1)", [wsIds]);
+  });
+
+  it("the SQL backoff predicate agrees with inBackoff at the window boundaries", async () => {
+    const lifecycle = await import("../../../src/services/tokenLifecycle.js");
+    const { tokensTable } = await import("@workspace/db");
+    const { eq } = await import("drizzle-orm");
+    const now = new Date("2030-01-01T12:00:00.000Z");
+    const cases: Array<{ failures: number; offsetMs: number }> = [];
+    for (const failures of [0, 1, 2, 6, 7, 500]) {
+      const window = lifecycle.transientBackoffMs(failures);
+      for (const delta of [-1, 0, 1]) cases.push({ failures, offsetMs: window + delta });
+    }
+    cases.push({ failures: 1, offsetMs: 0 });
+    const id = await seedToken(WS_A, "youtube");
+    for (const c of cases) {
+      const updatedAt = new Date(now.getTime() - c.offsetMs);
+      await handle.db.update(tokensTable).set({ refreshFailures: c.failures, updatedAt }).where(eq(tokensTable.id, id));
+      const [row] = await handle.db.select().from(tokensTable).where(eq(tokensTable.id, id));
+      const [{ inB }] = await handle.db
+        .select({ inB: lifecycle.inBackoffSql(now) })
+        .from(tokensTable)
+        .where(eq(tokensTable.id, id));
+      expect(inB, JSON.stringify(c)).toBe(lifecycle.inBackoff(row!, now));
+    }
+  }, 60_000);
+
   it("returns ran:false and does not touch the network when another connection holds the lock", async () => {
     await seedToken(WS_A, "youtube");
     stubGoogle(okGoogle);
