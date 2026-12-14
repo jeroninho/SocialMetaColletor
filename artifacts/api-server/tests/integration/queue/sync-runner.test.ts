@@ -65,6 +65,16 @@ describe("syncWorkspace", () => {
     expect(state.inserted).toHaveLength(0);
   });
 
+  it("skips a connection marked needs_reconnect without calling the provider", async () => {
+    state.tokens.set("youtube", {
+      connected: true, accessToken: "t", scope: null, status: "needs_reconnect", statusReason: "revoked",
+    });
+    const results = await syncWorkspace("ws-a", ["youtube"]);
+    expect(results).toEqual([{ platform: "youtube", status: "not_connected", inserted: 0 }]);
+    expect(ytEngagement).not.toHaveBeenCalled();
+    expect(state.inserted).toHaveLength(0);
+  });
+
   it("writes every metadata row with the workspaceId", async () => {
     state.tokens.set("youtube", { connected: true, accessToken: "t", scope: null });
     ytEngagement.mockResolvedValue({ videos: [{ videoId: "v1", title: "T", views: 10, likes: 1, comments: 1 }] });

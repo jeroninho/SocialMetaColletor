@@ -1,0 +1,75 @@
+import { PermanentRefreshError, type Refresher } from "./registry.js";
+
+export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+export const GOOGLE_REFRESH_MARGIN_MS = 5 * 60_000;
+const DEFAULT_TIMEOUT_MS = 10_000;
+/** Google access tokens last one hour; used only if `expires_in` is missing. */
+const DEFAULT_EXPIRES_IN_S = 3600;
+
+type GoogleTokenResponse = {
+  access_token?: string;
+  expires_in?: number;
+  refresh_token?: string;
+  scope?: string;
+  error?: string;
+};
+
+/**
+ * Google (YouTube, GA4) refresher: `POST /token` with `grant_type=refresh_token`.
+ * `invalid_grant` is permanent (revoked); timeouts, 5xx and network errors are
+ * plain errors (transient). Error messages never contain tokens or secrets.
+ */
+export function makeGoogleRefresher(opts: { timeoutMs?: number } = {}): Refresher {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return {
+    marginMs: GOOGLE_REFRESH_MARGIN_MS,
+    async refresh(token, creds) {
+      if (!token.refreshToken) throw new Error("google_refresh_failed: no refresh token stored");
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let res: Response;
+      let data: GoogleTokenResponse;
+      try {
+        res = await fetch(GOOGLE_TOKEN_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: token.refreshToken,
+            client_id: creds.clientId,
+            client_secret: creds.clientSecret,
+          }).toString(),
+          signal: controller.signal,
+        });
+        data = (await res.json().catch(() => ({}))) as GoogleTokenResponse;
+      } catch (err) {
+        const aborted = controller.signal.aborted;
+        throw new Error(
+          aborted
+            ? `google_refresh_failed: timeout after ${timeoutMs}ms`
+            : `google_refresh_failed: ${err instanceof Error ? err.message : "network error"}`,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (data.error === "invalid_grant") {
+        throw new PermanentRefreshError("revoked", "google_refresh_failed: invalid_grant");
+      }
+      if (!res.ok || !data.access_token) {
+        throw new Error(`google_refresh_failed: HTTP ${res.status}${data.error ? ` (${data.error})` : ""}`);
+      }
+
+      const expiresIn = typeof data.expires_in === "number" ? data.expires_in : DEFAULT_EXPIRES_IN_S;
+      return {
+        accessToken: data.access_token,
+        ...(data.refresh_token ? { refreshToken: data.refresh_token } : {}),
+        expiresAt: new Date(Date.now() + expiresIn * 1000),
+        ...(data.scope ? { scope: data.scope } : {}),
+      };
+    },
+  };
+}
+
+export const googleRefresher: Refresher = makeGoogleRefresher();

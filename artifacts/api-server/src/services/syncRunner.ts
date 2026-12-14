@@ -1,7 +1,8 @@
 import { db, metadataTable } from "@workspace/db";
 import { YouTubeProvider } from "./YouTubeProvider.js";
 import { MetaProvider } from "./MetaProvider.js";
-import { getWorkspaceToken } from "./workspaceData.js";
+import { getUsableToken } from "./tokenLifecycle.js";
+import { logger } from "../lib/logger.js";
 import { cacheDelByPattern, wsKey } from "./RedisClient.js";
 import { CHANNEL_ANALYTICS_CONTENT_TYPE } from "./metadataAggregation.js";
 
@@ -114,11 +115,17 @@ export async function syncWorkspace(
 
   for (const platform of platforms) {
     try {
-      const token = await getWorkspaceToken(workspaceId, platform);
-      if (!token?.connected || !token.accessToken) {
+      const usable = await getUsableToken(workspaceId, platform);
+      if (usable.kind !== "ok") {
+        // Background path: skip without calling the provider with a dead token (spec 5.7).
+        logger.info(
+          { platform, workspaceId, reason: usable.kind === "needs_reconnect" ? usable.reason : "not_connected" },
+          "sync: skipping connection without a usable token",
+        );
         results.push({ platform, status: "not_connected", inserted: 0 });
         continue;
       }
+      const token = usable.token;
       const entries = await fetchEntries(platform, token);
       if (entries.length > 0) {
         await db.insert(metadataTable).values(entries.map((e) => ({ ...e, workspaceId })));
