@@ -7,3 +7,4 @@ export * from "./alert-history";
 export * from "./sync-schedules";
 export * from "./oauth-credentials";
 export * from "./workspaces";
+export * from "./oauth-flows";
