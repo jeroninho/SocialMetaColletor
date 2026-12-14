@@ -45,6 +45,11 @@ export function registerRefresher(platform: string, r: Refresher): void {
   refreshers.set(platform, r);
 }
 
+/** Platforms that currently have a refresher registered. */
+export function refresherPlatforms(): string[] {
+  return [...refreshers.keys()];
+}
+
 export function getRefresher(platform: string): Refresher | undefined {
   return refreshers.get(platform);
 }

@@ -11,6 +11,7 @@ export {
   PermanentRefreshError,
   registerRefresher,
   getRefresher,
+  refresherPlatforms,
   type RefreshResult,
   type Refresher,
 } from "./refreshers/registry.js";
@@ -62,7 +63,7 @@ function isUnusable(token: Token | undefined): boolean {
 }
 
 /** True while the last transient failure is inside its backoff window. */
-function inBackoff(token: Token, now: Date): boolean {
+export function inBackoff(token: Token, now: Date): boolean {
   const failures = token.refreshFailures ?? 0;
   if (failures <= 0 || !token.updatedAt) return false;
   return now.getTime() - token.updatedAt.getTime() < transientBackoffMs(failures);
@@ -142,9 +143,13 @@ export async function resolveUsableToken(
  * transaction's own connection (no second pool connection while locked), and
  * waiters give up after `lock_timeout`.
  */
-export async function refreshTokenLocked(tokenId: number, now: Date = new Date()): Promise<UsableToken> {
+export async function refreshTokenLocked(
+  tokenId: number,
+  now: Date = new Date(),
+  opts: RefreshOptions = {},
+): Promise<UsableToken> {
   try {
-    return await refreshInTransaction(tokenId, now);
+    return await refreshInTransaction(tokenId, now, opts);
   } catch (err) {
     // Lock wait timed out (or the transaction failed): never block the caller,
     // answer from the current row without touching it.
@@ -168,7 +173,12 @@ export async function refreshTokenLocked(tokenId: number, now: Date = new Date()
   }
 }
 
-async function refreshInTransaction(tokenId: number, now: Date): Promise<UsableToken> {
+export type RefreshOptions = {
+  /** Extra time added to the platform margin when deciding the token is still fresh (the sweep looks ahead). */
+  extraMarginMs?: number;
+};
+
+async function refreshInTransaction(tokenId: number, now: Date, opts: RefreshOptions): Promise<UsableToken> {
   return db.transaction(async (tx) => {
     // SET LOCAL does not accept bind parameters; the value is a validated integer.
     await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${lockTimeoutMs()}ms'`));
@@ -186,7 +196,9 @@ async function refreshInTransaction(tokenId: number, now: Date): Promise<UsableT
 
     const refresher = getRefresher(row.platform);
     // Someone else refreshed while we waited for the lock.
-    if (isFresh(row, marginFor(row.platform), now)) return { kind: "ok", token: row } as const;
+    if (isFresh(row, marginFor(row.platform) + (opts.extraMarginMs ?? 0), now)) {
+      return { kind: "ok", token: row } as const;
+    }
 
     if (!refresher || !row.refreshToken) {
       if (isExpired(row, now)) return markNeedsReconnect(tx, row, "expired", now);
