@@ -20,7 +20,6 @@ import {
   BarChart3,
   AtSign,
   Info,
-  Settings,
   ChevronDown,
   ChevronUp,
   Sparkles,
@@ -31,7 +30,18 @@ import { useToast } from "@/hooks/use-toast";
 import { OAuthCredentialsSetup } from "@/components/oauth-credentials-setup";
 import { useWorkspace } from "@/context/workspace";
 import { useAuth } from "@/context/auth";
-import { startConnect } from "@/components/connect-platform";
+import { startConnect, platformConnectionMessage } from "@/components/connect-platform";
+import { connectionMessage, GENERIC_NETWORK } from "@/lib/connection-messages";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 import {
   Tooltip,
@@ -160,25 +170,42 @@ interface PlatformStatus {
   expiresAt?: string | null;
   needsReconnect?: boolean;
   missingScopes?: string[];
+  configured?: boolean;
+  status?: "active" | "needs_reconnect" | null;
+  statusReason?: string | null;
 }
+
+/** YouTube and GA4 share one Google login: disconnecting one keeps the access for the other. */
+const GOOGLE_SIBLING: Partial<Record<ConnectablePlatform, ConnectablePlatform>> = {
+  youtube: "ga4",
+  ga4: "youtube",
+};
 
 interface CardPlatformProps {
   def: PlatformDef;
   status: PlatformStatus | undefined;
+  /** True when the other Google network of the pair (youtube/ga4) is also connected. */
+  siblingConnected: boolean;
+  isAppAdmin: boolean;
+  onOpenConfig: () => void;
   onChanged: () => void;
 }
 
-function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
+function ConnectableCard({ def, status, siblingConnected, isAppAdmin, onOpenConfig, onChanged }: CardPlatformProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { can } = useWorkspace();
   const canEdit = can("editor");
   const [busy, setBusy] = useState<"connect" | "disconnect" | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
+  // The server reports the effective status (expiry included): never computed here.
   const connected = !!status?.connected;
-  const isExpired = status?.expiresAt ? new Date(status.expiresAt) < new Date() : false;
-  const needsReconnect = connected && !isExpired && !!status?.needsReconnect;
-  const validConnection = connected && !isExpired && !needsReconnect;
+  const notConfigured = !connected && status?.configured === false;
+  const needsReconnect =
+    connected && (status?.status === "needs_reconnect" || status?.statusReason === "scope_missing");
+  const validConnection = connected && !needsReconnect;
+  const googleSibling = GOOGLE_SIBLING[def.key] !== undefined;
 
   const handleConnect = async () => {
     setBusy("connect");
@@ -195,6 +222,7 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
   };
 
   const handleDisconnect = async () => {
+    setConfirmOpen(false);
     setBusy("disconnect");
     try {
       const res = await authFetch(`${getApiUrl()}auth/${def.key}/disconnect`, { method: "POST" });
@@ -259,24 +287,6 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
         </Badge>
       )}
 
-      {/* Settings icon top-right when connected */}
-      {validConnection && canEdit && (
-        <button
-          type="button"
-          onClick={handleDisconnect}
-          disabled={busy === "disconnect"}
-          className="absolute top-2 right-2 rounded-full p-1 text-white/80 hover:text-white hover:bg-white/10"
-          aria-label="Desconectar"
-          title="Desconectar"
-        >
-          {busy === "disconnect" ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Settings className="w-3.5 h-3.5" />
-          )}
-        </button>
-      )}
-
       {/* Icon */}
       <div
         className={`w-12 h-12 rounded-full flex items-center justify-center mb-2 ${
@@ -308,44 +318,99 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
               data-testid={`badge-${def.key}-status`}
             >
               <CheckCircle className="w-3 h-3" />
-              CONECTADO
+              Conectado
             </Badge>
           </>
         ) : (
           <>
             <p className="text-sm font-medium mt-1">{def.label}</p>
             {needsReconnect && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" /> Reconexão necessária
+              <p
+                className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 flex items-start gap-1 text-left"
+                data-testid={`text-reconnect-${def.key}`}
+              >
+                <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
+                <span>{platformConnectionMessage(def.key, status?.statusReason)}</span>
               </p>
             )}
-            {connected && isExpired && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" /> Token expirado
+            {notConfigured && (
+              <p className="text-[11px] text-muted-foreground mt-1" data-testid={`text-unavailable-${def.key}`}>
+                Rede ainda não disponível
               </p>
+            )}
+            {notConfigured && isAppAdmin && (
+              <button
+                type="button"
+                onClick={onOpenConfig}
+                className="text-[11px] font-medium text-primary underline-offset-2 hover:underline mt-1"
+                data-testid={`link-config-${def.key}`}
+              >
+                Configuração do app
+              </button>
             )}
           </>
         )}
       </div>
 
-      {/* Action button */}
-      {!validConnection && canEdit && (
-        <Button
-          size="sm"
-          className="mt-3 w-full font-semibold"
-          onClick={handleConnect}
-          disabled={busy === "connect"}
-          data-testid={`button-connect-${def.key}`}
-        >
-          {busy === "connect" ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : needsReconnect || isExpired ? (
-            "Reconectar"
-          ) : (
-            "Conectar"
+      {/* Actions */}
+      {canEdit && !notConfigured && (
+        <div className="mt-3 w-full flex flex-col gap-2">
+          {!validConnection && (
+            <Button
+              size="sm"
+              className="w-full rounded-full font-semibold"
+              onClick={handleConnect}
+              disabled={busy === "connect"}
+              data-testid={`button-connect-${def.key}`}
+            >
+              {busy === "connect" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : needsReconnect ? (
+                "Reconectar"
+              ) : (
+                "Conectar"
+              )}
+            </Button>
           )}
-        </Button>
+          {connected && (
+            <Button
+              size="sm"
+              variant={validConnection ? "secondary" : "outline"}
+              className={`w-full rounded-full font-semibold ${
+                validConnection ? "bg-white/20 text-white hover:bg-white/30 border-0" : ""
+              }`}
+              onClick={() => setConfirmOpen(true)}
+              disabled={busy === "disconnect"}
+              data-testid={`button-disconnect-${def.key}`}
+            >
+              {busy === "disconnect" ? <Loader2 className="w-4 h-4 animate-spin" /> : "Desconectar"}
+            </Button>
+          )}
+        </div>
       )}
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desconectar {def.label}?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                {status?.accountName && <p>Conta: {status.accountName}</p>}
+                <p>Os dados coletados continuam salvos, mas novas coletas param até você conectar de novo.</p>
+                {googleSibling && siblingConnected && (
+                  <p>O acesso no Google continua ativo para a outra conexão do Google (YouTube / Google Analytics).</p>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDisconnect} data-testid={`button-confirm-disconnect-${def.key}`}>
+              Desconectar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
@@ -422,12 +487,13 @@ export default function Connections() {
     const params = new URLSearchParams(search);
     const status = params.get("oauth_status");
     const platform = params.get("platform");
-    const message = params.get("message");
+    const reason = params.get("reason");
 
-    if (!status || !platform) return;
+    if (status !== "success" && status !== "error") return;
+    if (status === "success" && !platform) return;
     notifiedRef.current = true;
 
-    const platformLabel = PLATFORM_LABELS[platform] ?? platform;
+    const platformLabel = platform ? (PLATFORM_LABELS[platform] ?? platform) : GENERIC_NETWORK;
 
     if (status === "success") {
       toast({
@@ -437,8 +503,10 @@ export default function Connections() {
       queryClient.invalidateQueries({ queryKey: getGetAuthStatusQueryKey() });
     } else if (status === "error") {
       toast({
-        title: `Erro ao conectar ${platformLabel}`,
-        description: message ?? "Ocorreu um erro durante a autenticação. Tente novamente.",
+        title: platform ? `Erro ao conectar ${platformLabel}` : "Erro ao conectar",
+        description: platform
+          ? platformConnectionMessage(platform, reason)
+          : connectionMessage(reason, GENERIC_NETWORK),
         variant: "destructive",
       });
     }
@@ -446,12 +514,19 @@ export default function Connections() {
     const url = new URL(window.location.href);
     url.searchParams.delete("oauth_status");
     url.searchParams.delete("platform");
-    url.searchParams.delete("message");
+    url.searchParams.delete("reason");
     window.history.replaceState({}, "", url.toString());
   }, [search, toast, queryClient]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: getGetAuthStatusQueryKey() });
+  };
+
+  const openConfig = () => {
+    setShowAdvanced(true);
+    setTimeout(() => {
+      document.querySelector('[data-testid="app-oauth-config"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 0);
   };
 
   const statusFor = (key: ConnectablePlatform): PlatformStatus | undefined => {
@@ -492,6 +567,9 @@ export default function Connections() {
             key={def.key}
             def={def}
             status={statusFor(def.key)}
+            siblingConnected={!!statusFor(GOOGLE_SIBLING[def.key] ?? def.key)?.connected && !!GOOGLE_SIBLING[def.key]}
+            isAppAdmin={isAppAdmin}
+            onOpenConfig={openConfig}
             onChanged={refresh}
           />
         ))}

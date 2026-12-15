@@ -24,6 +24,19 @@ for (const theme of THEMES) {
       for (const size of SIZES) {
         await page.setViewportSize({ width: size.w, height: size.h });
         for (const route of ROUTES) {
+          if (route.slug === "connections") {
+            // A card only shows a primary "Conectar" when the app has credentials for the
+            // network (otherwise "Rede ainda não disponível"): mock a configured app.
+            await page.route(/\/api\/auth\/status$/, (r) => {
+              const p = { connected: false, configured: true, status: null, statusReason: null };
+              return r.fulfill({
+                contentType: "application/json",
+                body: JSON.stringify(
+                  Object.fromEntries(["youtube", "instagram", "facebook", "tiktok", "twitter", "ga4", "threads"].map((k) => [k, p])),
+                ),
+              });
+            });
+          }
           await page.goto(route.path);
           await expect(page.locator("h1:visible, h2:visible").first()).toBeVisible({ timeout: 15_000 });
           // Loading skeletons must be gone before measuring: a real assertion, not a swallowed wait.
@@ -77,6 +90,8 @@ for (const theme of THEMES) {
               expect(remove!.x + remove!.width).toBeLessThanOrEqual(size.w);
             }
           }
+
+          if (route.slug === "connections") await page.unroute(/\/api\/auth\/status$/);
 
           await page.screenshot({
             path: `test-results/visual/${route.slug}-${theme}-${size.w}.png`,

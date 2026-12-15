@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PlatformGate, ConnectPlatform, isNotConnected } from "@/components/connect-platform";
+import { PlatformGate, ConnectPlatform, NeedsReconnect, isNotConnected, isNeedsReconnect, needsReconnectReason } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Video, ThumbsUp, MessageCircle, TrendingUp, Clock, MousePointerClick, UserPlus, UserMinus, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import {
@@ -51,6 +51,7 @@ function YouTubeContent() {
   const subscribersLost = channel?.subscribersLost ?? analytics?.subscribersLost ?? null;
 
   if (isNotConnected(primaryError)) return <ConnectPlatform platform="youtube" />;
+  if (isNeedsReconnect(primaryError)) return <NeedsReconnect platform="youtube" reason={needsReconnectReason(primaryError)} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

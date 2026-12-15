@@ -15,6 +15,7 @@ import { YOUTUBE_ANALYTICS_SCOPE } from "../services/YouTubeProvider.js";
 import { cacheDelByPattern, providerMetricsPrefix, wsKey } from "../services/RedisClient.js";
 import { workspaceContext, requireRole } from "../middleware/workspace.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
+import { getRefresher } from "../services/tokenLifecycle.js";
 
 const REQUIRED_SCOPES: Record<string, string[]> = {
   youtube: [YOUTUBE_ANALYTICS_SCOPE],
@@ -188,9 +189,17 @@ router.get("/auth/status", workspaceContext, async (req, res) => {
 
     for (const token of tokens) {
       const missingScopes = computeMissingScopes(token.platform, token.scope);
-      const status = token.status === "needs_reconnect" ? "needs_reconnect" : "active";
+      // Effective status, no network: an expired token on a platform with no
+      // refresher can never be renewed, so it needs a reconnect even if no
+      // data route has read (and persisted) it yet.
+      const expiredWithoutRefresher =
+        token.status !== "needs_reconnect" &&
+        !!token.expiresAt &&
+        token.expiresAt.getTime() < Date.now() &&
+        !getRefresher(token.platform);
+      const status = token.status === "needs_reconnect" || expiredWithoutRefresher ? "needs_reconnect" : "active";
       const statusReason = status === "needs_reconnect"
-        ? token.statusReason ?? "expired"
+        ? (expiredWithoutRefresher ? "expired" : token.statusReason ?? "expired")
         : missingScopes.length > 0 ? "scope_missing" : null;
       statusMap[token.platform] = {
         connected: token.connected,

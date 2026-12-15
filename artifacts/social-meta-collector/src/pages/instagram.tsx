@@ -9,7 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PlatformGate, ConnectPlatform, isNotConnected } from "@/components/connect-platform";
+import { PlatformGate, ConnectPlatform, NeedsReconnect, isNotConnected, isNeedsReconnect, needsReconnectReason } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Image, ThumbsUp, MessageCircle, TrendingUp } from "lucide-react";
 import {
@@ -43,6 +43,7 @@ function InstagramContent() {
   const isLoading = loadingProfile || loadingMedia || loadingAnalytics;
 
   if (isNotConnected(primaryError)) return <ConnectPlatform platform="instagram" />;
+  if (isNeedsReconnect(primaryError)) return <NeedsReconnect platform="instagram" reason={needsReconnectReason(primaryError)} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

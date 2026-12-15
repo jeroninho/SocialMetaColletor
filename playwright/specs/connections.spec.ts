@@ -106,7 +106,7 @@ test.describe("Connections page UI", () => {
     await page.goto("/connections", { waitUntil: "domcontentloaded" });
 
     const card = page.getByTestId("card-platform-youtube");
-    await expect(card).toContainText(/Reconexão necessária/i, { timeout: 10_000 });
+    await expect(card).toContainText(/Faltam permissões/i, { timeout: 10_000 });
     // No CONECTADO badge while a reconnect is required.
     await expect(page.getByTestId("badge-youtube-status")).toHaveCount(0);
 
@@ -144,5 +144,128 @@ test.describe("Connections page UI", () => {
 
     await expect.poll(() => connectCalled, { timeout: 5000 }).toBe(true);
     expect(nonceCalled).toBe(true);
+  });
+
+  test("card states: not configured, connect, connected, needs_reconnect", async ({ page, registerAndLogin }) => {
+    await registerAndLogin(page);
+    await page.route(STATUS_RE, (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          buildStatus({
+            instagram: { connected: false, configured: false, status: null, statusReason: null },
+            youtube: {
+              connected: true, accountName: "canal-ok", configured: true, status: "active", statusReason: null,
+              needsReconnect: false, missingScopes: [], expiresAt: new Date(Date.now() - 3600_000).toISOString(),
+            },
+            facebook: {
+              connected: true, accountName: "pagina", configured: true, status: "needs_reconnect",
+              statusReason: "revoked", needsReconnect: true, missingScopes: [],
+            },
+          }),
+        ),
+      }),
+    );
+    await page.goto("/connections", { waitUntil: "domcontentloaded" });
+
+    const ig = page.getByTestId("card-platform-instagram");
+    await expect(ig).toContainText("Rede ainda não disponível", { timeout: 10_000 });
+    await expect(page.getByTestId("button-connect-instagram")).toHaveCount(0);
+
+    await expect(page.getByTestId("button-connect-tiktok")).toHaveText(/Conectar/);
+
+    // The UI trusts `status`: an old expiresAt on an active connection is not "Token expirado".
+    const yt = page.getByTestId("card-platform-youtube");
+    await expect(yt).toContainText("canal-ok");
+    await expect(page.getByTestId("badge-youtube-status")).toContainText(/Conectado/i);
+    await expect(yt).not.toContainText(/Token expirado/i);
+    await expect(page.getByTestId("button-disconnect-youtube")).toBeVisible();
+
+    const fb = page.getByTestId("card-platform-facebook");
+    await expect(fb).toContainText("O Facebook encerrou o acesso desta conta. Conecte de novo para continuar.");
+    await expect(page.getByTestId("button-connect-facebook")).toHaveText(/Reconectar/);
+    await expect(page.getByTestId("button-disconnect-facebook")).toBeVisible();
+  });
+
+  test("oauth error redirect shows the pt-BR message and no English", async ({ page, registerAndLogin }) => {
+    await registerAndLogin(page);
+    await page.route(STATUS_RE, (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(buildStatus()) }),
+    );
+    await page.goto("/connections?oauth_status=error&platform=youtube&reason=access_denied", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByText("A conexão foi cancelada", { exact: false }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("body")).not.toContainText(/access_denied|denied|error occurred/i);
+    await expect(page).toHaveURL(/\/connections$/);
+  });
+
+  test("oauth error redirect without platform still shows a message", async ({ page, registerAndLogin }) => {
+    await registerAndLogin(page);
+    await page.route(STATUS_RE, (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(buildStatus()) }),
+    );
+    await page.goto("/connections?oauth_status=error&reason=flow_expired", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("O pedido de conexão expirou", { exact: false }).first()).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+
+  test("disconnect asks for confirmation; only the confirm button POSTs", async ({ page, registerAndLogin }) => {
+    await registerAndLogin(page);
+    const connected = (name: string) => ({
+      connected: true, accountName: name, configured: true, status: "active", statusReason: null,
+      needsReconnect: false, missingScopes: [],
+    });
+    await page.route(STATUS_RE, (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(buildStatus({ youtube: connected("canal-yt"), ga4: connected("prop-ga4") })),
+      }),
+    );
+    let posts = 0;
+    await page.route(/\/api\/auth\/youtube\/disconnect$/, (route) => {
+      posts += 1;
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, message: "ok", revoked: false }),
+      });
+    });
+
+    await page.goto("/connections", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("button-disconnect-youtube").click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("Desconectar YouTube?");
+    await expect(dialog).toContainText("canal-yt");
+    await expect(dialog).toContainText(/acesso no Google continua ativo/i);
+
+    await dialog.getByRole("button", { name: "Cancelar" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(posts).toBe(0);
+
+    await page.getByTestId("button-disconnect-youtube").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Desconectar" }).click();
+    await expect.poll(() => posts, { timeout: 5000 }).toBe(1);
+  });
+
+  test("PlatformGate on /youtube with needs_reconnect shows Reconectar and no charts", async ({ page, registerAndLogin }) => {
+    await registerAndLogin(page);
+    await page.route(STATUS_RE, (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          buildStatus({
+            youtube: {
+              connected: true, accountName: "canal", configured: true, status: "needs_reconnect",
+              statusReason: "revoked", needsReconnect: true, missingScopes: [],
+            },
+          }),
+        ),
+      }),
+    );
+    await page.goto("/youtube", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("button-reconnect-youtube")).toHaveText(/Reconectar/, { timeout: 10_000 });
+    await expect(page.getByText("O Google encerrou o acesso desta conta.", { exact: false })).toBeVisible();
+    await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
   });
 });

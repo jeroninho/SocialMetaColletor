@@ -163,6 +163,15 @@ describe.skipIf(!liveAvailable)("auth status and safe disconnect — live Postgr
       expect(res.text).not.toContain("access-plain");
     });
 
+    it("an expired token without a refresher (facebook) reports needs_reconnect/expired; Google stays active", async () => {
+      const past = new Date(Date.now() - 3600_000);
+      await seedToken("facebook", { status: "active", expiresAt: past });
+      await seedToken("ga4", { status: "active", expiresAt: past, refreshToken: encryptToken("r") });
+      const res = await as(EDITOR).get("/api/auth/status");
+      expect(res.body.facebook).toMatchObject({ status: "needs_reconnect", statusReason: "expired", needsReconnect: true });
+      expect(res.body.ga4).toMatchObject({ status: "active", statusReason: null });
+    });
+
     it("an active YouTube token missing the analytics scope reports statusReason scope_missing", async () => {
       await seedToken("youtube", { status: "active", scope: "https://www.googleapis.com/auth/youtube.readonly" });
       const res = await as(EDITOR).get("/api/auth/status");
