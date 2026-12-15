@@ -140,7 +140,7 @@ Use o endpoint `GET /api/auth/config` para obter as URIs exatas com o domínio a
 
 ## Conexões
 
-Cada rede (YouTube, GA4 e as próximas) é conectada em `/connections`. O card de cada rede mostra um destes 4 estados: não configurada, desconectada, conectada e **precisa reconectar**. Erros do login voltam como `/connections?oauth_status=error&reason=<código>` e aparecem em português.
+Cada rede (YouTube, GA4 e as próximas) é conectada em `/connections`. O card de cada rede mostra um destes 4 estados: não configurada, desconectada, conectada e **precisa reconectar**. Erros do login voltam como `/connections?oauth_status=error&platform=<rede>&reason=<código>` e aparecem em português.
 
 ### Configuração do app da rede
 
