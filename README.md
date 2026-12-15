@@ -138,6 +138,46 @@ Use o endpoint `GET /api/auth/config` para obter as URIs exatas com o domínio a
 
 ---
 
+## Conexões
+
+Cada rede (YouTube, GA4 e as próximas) é conectada em `/connections`. O card de cada rede mostra um destes 4 estados: não configurada, desconectada, conectada e **precisa reconectar**. Erros do login voltam como `/connections?oauth_status=error&reason=<código>` e aparecem em português.
+
+### Configuração do app da rede
+
+As credenciais do app (Client ID e Client Secret) são informadas pelo painel **"Configuração do app"** em `/connections`, visível apenas para administradores. Registre na rede a URL de callback:
+
+```
+{APP_BASE_URL}/api/auth/{rede}/callback
+```
+
+Em desenvolvimento, sem `APP_BASE_URL`, isso é `http://localhost:5173/api/auth/{rede}/callback`.
+
+> **Atenção:** um app do Google em modo de **teste** invalida os refresh tokens a cada 7 dias. Até o app ser verificado, é esperado reconectar toda semana.
+
+### Ciclo de vida dos tokens
+
+O token é renovado ao ser usado (rotas de dados e dashboard) e por uma varredura a cada 15 minutos. Variáveis opcionais:
+
+| Variável | Descrição |
+|----------|-----------|
+| `TOKEN_SWEEP_DISABLED` | `1` desliga a varredura (a renovação ao usar continua) |
+| `TOKEN_REFRESH_LOCK_TIMEOUT_MS` | Tempo máximo esperando a trava de renovação (padrão: `15000`) |
+
+### Validação manual da renovação
+
+1. Conecte o YouTube em `/connections` e confira que os dados aparecem.
+2. Force o vencimento do token (não roda com `NODE_ENV=production`; informe o id do workspace):
+
+   ```bash
+   pnpm --filter @workspace/api-server run dev:force-expire -- --workspace <id-do-workspace> --platform youtube
+   ```
+
+   Deve imprimir `1 linha atualizada`.
+3. Recarregue a página.
+4. Confirme que os dados continuam aparecendo e que `last_refreshed_at` do token mudou.
+
+---
+
 ## Segurança
 
 | Camada | Medida |

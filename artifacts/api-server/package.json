@@ -7,6 +7,7 @@
     "dev": "pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
     "start": "node --env-file-if-exists=../../.env --enable-source-maps ./dist/index.mjs",
+    "dev:force-expire": "node --env-file-if-exists=../../.env --experimental-strip-types ./scripts/force-expire-token.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run --project=unit",
