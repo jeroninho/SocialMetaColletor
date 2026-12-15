@@ -322,6 +322,80 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
     const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
     expect(countRes.rows[0]!.count).toBe("0");
   });
+
+  // ─── M-3: a reconnect without refresh_token keeps the stored one ──────────
+
+  async function runYoutubeCallback(opts: { accessToken: string; refreshToken?: string }) {
+    const installed = installFetchMock({ routes: youtubeFetchRoutes(opts) });
+    const state = await obtainState("youtube");
+    const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+    installed.restore();
+    expect(new URL(res.headers["location"] as string).searchParams.get("oauth_status")).toBe("success");
+  }
+
+  async function storedYoutubeTokens() {
+    const { rows } = await handle.pool.query(
+      "SELECT access_token, refresh_token FROM tokens WHERE workspace_id = 'ws-test-1' AND platform = 'youtube'",
+    );
+    return { access: decryptToken(rows[0].access_token), refresh: rows[0].refresh_token ? decryptToken(rows[0].refresh_token) : null };
+  }
+
+  it("a reconnect where Google omits refresh_token keeps the stored refresh token", async () => {
+    await runYoutubeCallback({ accessToken: "first-access", refreshToken: "first-refresh" });
+    await runYoutubeCallback({ accessToken: "second-access" });
+    expect(await storedYoutubeTokens()).toEqual({ access: "second-access", refresh: "first-refresh" });
+  });
+
+  it("a reconnect that carries a new refresh_token replaces the stored one", async () => {
+    await runYoutubeCallback({ accessToken: "first-access", refreshToken: "first-refresh" });
+    await runYoutubeCallback({ accessToken: "second-access", refreshToken: "second-refresh" });
+    expect(await storedYoutubeTokens()).toEqual({ access: "second-access", refresh: "second-refresh" });
+  });
+
+  // ─── I-1: provider calls of the callback are bounded ──────────────────────
+
+  it("a code exchange that never answers ends in a provider_error redirect within the timeout", async () => {
+    vi.stubEnv("OAUTH_EXCHANGE_TIMEOUT_MS", "200");
+    const installed = installFetchMock({
+      routes: [{ match: (url) => url.includes("oauth2.googleapis.com/token"), respond: () => new Promise<never>(() => {}) }],
+    });
+    try {
+      const state = await obtainState("youtube");
+      const started = Date.now();
+      const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+      const elapsed = Date.now() - started;
+
+      expect([302, 303]).toContain(res.status);
+      const location = new URL(res.headers["location"] as string);
+      expect(location.searchParams.get("oauth_status")).toBe("error");
+      expect(location.searchParams.get("reason")).toBe("provider_error");
+      expect(elapsed).toBeLessThan(3_000);
+      const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
+      expect(countRes.rows[0]!.count).toBe("0");
+    } finally {
+      installed.restore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("a profile fetch that never answers keeps the default account name and still connects", async () => {
+    vi.stubEnv("OAUTH_PROFILE_TIMEOUT_MS", "200");
+    const routes = youtubeFetchRoutes({ accessToken: "slow-profile", refreshToken: "r" });
+    routes[1] = { match: (url: string) => url.includes("youtube/v3/channels"), respond: () => new Promise<never>(() => {}) };
+    const installed = installFetchMock({ routes });
+    try {
+      const state = await obtainState("youtube");
+      const started = Date.now();
+      const res = await request(app).get(`/api/auth/youtube/callback?code=c&state=${state}`).redirects(0);
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(new URL(res.headers["location"] as string).searchParams.get("oauth_status")).toBe("success");
+      const { rows } = await handle.pool.query("SELECT account_name FROM tokens WHERE platform = 'youtube'");
+      expect(rows).toEqual([{ account_name: "YouTube Account" }]);
+    } finally {
+      installed.restore();
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe.skipIf(!liveAvailable)("OAuth disconnect — live Postgres", () => {

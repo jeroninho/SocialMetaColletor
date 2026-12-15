@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useWorkspace } from "@/context/workspace";
 import { getToken } from "@/context/auth";
 import { authFetch } from "@/lib/api-url";
-import { connectionMessage } from "@/lib/connection-messages";
+import { connectionMessage, GENERIC_NETWORK } from "@/lib/connection-messages";
 
 export const PLATFORM_NAMES: Record<string, string> = {
   youtube: "YouTube",
@@ -48,7 +48,7 @@ export function needsReconnectReason(error: unknown): string | undefined {
 
 /** Pt-BR message for a connection problem: Google networks say "Google", others their own name. */
 export function platformConnectionMessage(platform: string, reason: string | null | undefined): string {
-  const name = platform === "youtube" || platform === "ga4" ? "Google" : (PLATFORM_NAMES[platform] ?? platform);
+  const name = platform === "youtube" || platform === "ga4" ? "Google" : (PLATFORM_NAMES[platform] ?? GENERIC_NETWORK);
   return connectionMessage(reason, name);
 }
 

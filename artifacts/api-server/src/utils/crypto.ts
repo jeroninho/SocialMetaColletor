@@ -61,3 +61,37 @@ export function safeDecrypt(ciphertext: string): string {
     return ciphertext;
   }
 }
+
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * True when `value` has the shape `encryptToken` produces: base64url only,
+ * decoding to at least IV + auth tag + 1 byte (39+ characters).
+ * Provider tokens stored in plaintext (legacy rows written while TOKEN_SECRET
+ * was absent) normally fail this test: Google refresh tokens start with
+ * `1//` and access tokens contain `.`, neither of which is base64url.
+ */
+export function looksLikeCiphertext(value: string): boolean {
+  if (!BASE64URL_RE.test(value)) return false;
+  return Buffer.from(value, "base64url").length >= IV_LENGTH + AUTH_TAG_LENGTH + 1;
+}
+
+/**
+ * Strict decryption for a value that is about to be SENT to a provider
+ * (refresh, revoke). Rule:
+ * - shaped like ciphertext and decrypts with TOKEN_SECRET → the plaintext;
+ * - NOT shaped like ciphertext → legacy plaintext row, returned as is;
+ * - shaped like ciphertext but cannot be decrypted (TOKEN_SECRET missing,
+ *   invalid or rotated, corrupt value) → `null`: the caller must not call the
+ *   provider (it would send ciphertext and get the grant judged dead).
+ * A legacy plaintext token that happens to be pure base64url of 39+ chars is
+ * treated as undecryptable: the safe side (no call, no state change).
+ */
+export function tryDecrypt(value: string): string | null {
+  if (!looksLikeCiphertext(value)) return value;
+  try {
+    return decryptToken(value);
+  } catch {
+    return null;
+  }
+}

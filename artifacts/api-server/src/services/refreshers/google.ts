@@ -46,10 +46,14 @@ export function makeGoogleRefresher(opts: { timeoutMs?: number } = {}): Refreshe
         data = (await res.json().catch(() => ({}))) as GoogleTokenResponse;
       } catch (err) {
         const aborted = controller.signal.aborted;
-        throw new Error(
-          aborted
-            ? `google_refresh_failed: timeout after ${timeoutMs}ms`
-            : `google_refresh_failed: ${err instanceof Error ? err.message : "network error"}`,
+        throw Object.assign(
+          new Error(
+            aborted
+              ? `google_refresh_failed: timeout after ${timeoutMs}ms`
+              : `google_refresh_failed: ${err instanceof Error ? err.message : "network error"}`,
+          ),
+          // Logged by the lifecycle (messages are not logged).
+          { code: aborted ? "timeout" : "network_error" },
         );
       } finally {
         clearTimeout(timer);
@@ -59,7 +63,10 @@ export function makeGoogleRefresher(opts: { timeoutMs?: number } = {}): Refreshe
         throw new PermanentRefreshError("revoked", "google_refresh_failed: invalid_grant");
       }
       if (!res.ok || !data.access_token) {
-        throw new Error(`google_refresh_failed: HTTP ${res.status}${data.error ? ` (${data.error})` : ""}`);
+        throw Object.assign(
+          new Error(`google_refresh_failed: HTTP ${res.status}${data.error ? ` (${data.error})` : ""}`),
+          { code: `http_${res.status}` },
+        );
       }
 
       const expiresIn = typeof data.expires_in === "number" ? data.expires_in : DEFAULT_EXPIRES_IN_S;

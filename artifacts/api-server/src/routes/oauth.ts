@@ -14,6 +14,7 @@ import { cached, cacheDelByPattern, wsKey } from "../services/RedisClient.js";
 import { workspaceContext, requireRole } from "../middleware/workspace.js";
 import { getMembershipRole, roleAtLeast } from "../services/membership.js";
 import { getBaseUrl } from "../utils/base-url.js";
+import { errorFields } from "../utils/errorFields.js";
 
 type TokenUpsertValues = {
   platform: string;
@@ -34,7 +35,8 @@ async function upsertToken(workspaceId: string, values: TokenUpsertValues): Prom
       set: {
         accountName: values.accountName,
         accessToken: values.accessToken,
-        refreshToken: values.refreshToken,
+        // Google omits refresh_token on a reconnect it already granted: keep the stored one.
+        refreshToken: sql`COALESCE(excluded.refresh_token, ${tokensTable.refreshToken})`,
         expiresAt: values.expiresAt,
         connected: values.connected,
         scope: values.scope,
@@ -91,15 +93,6 @@ function redirectToFrontend(
   if (platform) url.searchParams.set("platform", platform);
   if (reason) url.searchParams.set("reason", reason);
   res.redirect(url.toString());
-}
-
-/** Log fields of an unexpected error: names and codes only (DB errors can carry query params). */
-function errorFields(err: unknown): Record<string, unknown> {
-  const e = err as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
-  return {
-    error: err instanceof Error ? err.name : typeof err,
-    code: e?.code ?? e?.cause?.code,
-  };
 }
 
 /**
@@ -187,13 +180,59 @@ async function readTokenResponse(tokenRes: Response): Promise<Record<string, unk
   return data as Record<string, unknown> & { access_token: string };
 }
 
-/** Network failures of the code exchange are provider errors too. */
+/** Default bounds of the callback's provider calls (env overrides exist for tests). */
+const EXCHANGE_TIMEOUT_MS = 10_000;
+const PROFILE_TIMEOUT_MS = 5_000;
+
+function timeoutFromEnv(key: string, fallback: number): number {
+  const raw = Number(process.env[key]);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : fallback;
+}
+
+/**
+ * `fetch` bounded by `ms`, body included: the request is aborted and the
+ * promise rejects at the deadline even if the underlying fetch ignores the
+ * abort signal. The body is buffered before the deadline and handed back in
+ * a new `Response`, so callers can still use `.ok` and `.json()`.
+ */
+async function fetchWithTimeout(input: string, init: RequestInit | undefined, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`provider call timed out after ${ms}ms`));
+    }, ms);
+  });
+  const call = (async () => {
+    const res = await fetch(input, { ...init, signal: controller.signal });
+    const body = await res.text();
+    const nullBody = res.status === 204 || res.status === 205 || res.status === 304;
+    return new Response(nullBody ? null : body, { status: res.status, headers: res.headers });
+  })();
+  call.catch(() => undefined); // the deadline may win; never leave an unhandled rejection
+  try {
+    return await Promise.race([call, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Code exchange: network failures and timeouts (10s) are provider errors too. */
 async function exchange(input: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    return await fetchWithTimeout(input, init, timeoutFromEnv("OAUTH_EXCHANGE_TIMEOUT_MS", EXCHANGE_TIMEOUT_MS));
   } catch {
     throw new OAuthFlowError("provider_error");
   }
+}
+
+/**
+ * Best-effort calls after the exchange (profile name, long-lived token): 5s.
+ * Callers keep their fallback (default account name, short-lived token) when it throws.
+ */
+function fetchAux(input: string, init?: RequestInit): Promise<Response> {
+  return fetchWithTimeout(input, init, timeoutFromEnv("OAUTH_PROFILE_TIMEOUT_MS", PROFILE_TIMEOUT_MS));
 }
 
 async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
@@ -281,7 +320,7 @@ router.get("/auth/youtube/callback", oauthFlowRoute("youtube", async (req, res) 
 
   let accountName = "YouTube Account";
   try {
-    const channelRes = await fetch(
+    const channelRes = await fetchAux(
       "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
@@ -342,7 +381,7 @@ router.get("/auth/instagram/callback", oauthFlowRoute("instagram", async (req, r
   let accessToken = shortLivedToken;
   let expiresIn: number | undefined;
   try {
-    const longLivedRes = await fetch(
+    const longLivedRes = await fetchAux(
       `https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(clientSecret)}&access_token=${encodeURIComponent(shortLivedToken)}`
     );
     if (longLivedRes.ok) {
@@ -356,7 +395,7 @@ router.get("/auth/instagram/callback", oauthFlowRoute("instagram", async (req, r
 
   let accountName = "Instagram Account";
   try {
-    const profileRes = await fetch(
+    const profileRes = await fetchAux(
       `https://graph.instagram.com/me?fields=id,username&access_token=${encodeURIComponent(accessToken)}`
     );
     if (profileRes.ok) {
@@ -420,7 +459,7 @@ router.get("/auth/facebook/callback", oauthFlowRoute("facebook", async (req, res
       client_secret: clientSecret,
       fb_exchange_token: accessToken,
     });
-    const llRes = await fetch(`https://graph.facebook.com/v18.0/oauth/access_token?${llParams}`);
+    const llRes = await fetchAux(`https://graph.facebook.com/v18.0/oauth/access_token?${llParams}`);
     if (llRes.ok) {
       const llData = await llRes.json() as Record<string, unknown>;
       longLivedToken = (llData.access_token as string) ?? accessToken;
@@ -432,7 +471,7 @@ router.get("/auth/facebook/callback", oauthFlowRoute("facebook", async (req, res
 
   let accountName = "Facebook Account";
   try {
-    const profileRes = await fetch(
+    const profileRes = await fetchAux(
       `https://graph.facebook.com/me?fields=id,name&access_token=${encodeURIComponent(longLivedToken)}`
     );
     if (profileRes.ok) {
@@ -497,7 +536,7 @@ router.get("/auth/tiktok/callback", oauthFlowRoute("tiktok", async (req, res) =>
 
   let accountName = "TikTok Account";
   try {
-    const profileRes = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=display_name,username", {
+    const profileRes = await fetchAux("https://open.tiktokapis.com/v2/user/info/?fields=display_name,username", {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (profileRes.ok) {
@@ -570,7 +609,7 @@ router.get("/auth/twitter/callback", oauthFlowRoute("twitter", async (req, res) 
 
   let accountName = "Twitter Account";
   try {
-    const profileRes = await fetch("https://api.twitter.com/2/users/me", {
+    const profileRes = await fetchAux("https://api.twitter.com/2/users/me", {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (profileRes.ok) {
@@ -642,7 +681,7 @@ router.get("/auth/ga4/callback", oauthFlowRoute("ga4", async (req, res) => {
 
   let accountName = "Google Analytics 4";
   try {
-    const summariesRes = await fetch(
+    const summariesRes = await fetchAux(
       "https://analyticsadmin.googleapis.com/v1beta/accountSummaries",
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
@@ -705,7 +744,7 @@ router.get("/auth/threads/callback", oauthFlowRoute("threads", async (req, res) 
 
   // Try to exchange for long-lived token (60 days)
   try {
-    const llRes = await fetch(
+    const llRes = await fetchAux(
       `https://graph.threads.net/access_token?grant_type=th_exchange_token&client_secret=${encodeURIComponent(creds.clientSecret)}&access_token=${encodeURIComponent(accessToken)}`
     );
     if (llRes.ok) {
@@ -719,7 +758,7 @@ router.get("/auth/threads/callback", oauthFlowRoute("threads", async (req, res) 
 
   let accountName = "Threads Account";
   try {
-    const profileRes = await fetch(
+    const profileRes = await fetchAux(
       `https://graph.threads.net/v1.0/me?fields=id,username,name&access_token=${encodeURIComponent(accessToken)}`
     );
     if (profileRes.ok) {

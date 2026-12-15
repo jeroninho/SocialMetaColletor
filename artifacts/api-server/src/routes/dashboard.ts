@@ -9,6 +9,8 @@ import { requireRole } from "../middleware/workspace.js";
 import { listWorkspaceTokens } from "../services/workspaceData.js";
 import { resolveUsableToken, type UsableToken } from "../services/tokenLifecycle.js";
 import type { Token } from "@workspace/db";
+import { NeedsReconnectError, withTokenRetry } from "../services/providerCall.js";
+import { errorFields } from "../utils/errorFields.js";
 import { avgKnown, dayOf, latestSnapshots, sumKnown } from "../services/metadataAggregation.js";
 import { hasMetricSignal, roundRate, roundedMetrics } from "../services/platformAnalytics.js";
 import { YouTubeProvider, type NormalizedPlatformMetrics } from "../services/YouTubeProvider.js";
@@ -74,7 +76,7 @@ async function buildDashboardSummary(
         return [t.platform, await resolveUsableToken(t)] as const;
       } catch (err) {
         // Lifecycle bookkeeping failed (DB): keep the previous behaviour for this row.
-        req.log.warn({ err, platform: t.platform }, "dashboard: token lifecycle failed");
+        req.log.warn({ platform: t.platform, ...errorFields(err) }, "dashboard: token lifecycle failed");
         const fallback: UsableToken = t.connected && t.accessToken ? { kind: "ok", token: t } : { kind: "not_connected" };
         return [t.platform, fallback] as const;
       }
@@ -132,7 +134,11 @@ async function buildDashboardSummary(
       // analyticsAvailable only with the real analytics/insights scope AND a reported period metric.
       return { platform, connected: true, analyticsAvailable: hasScope && hasMetricSignal(metrics), metrics, needsReconnect: false };
     } catch (err) {
-      req.log.error({ err, platform }, "dashboard: normalized metrics failed");
+      if (err instanceof NeedsReconnectError) {
+        // The provider rejected the token and the forced refresh found the grant dead.
+        return { platform, connected: true, analyticsAvailable: false, metrics: null, needsReconnect: true };
+      }
+      req.log.error({ platform, ...errorFields(err) }, "dashboard: normalized metrics failed");
       return { platform, connected: true, analyticsAvailable: false, metrics: null, needsReconnect: false };
     }
   }
@@ -146,7 +152,8 @@ async function buildDashboardSummary(
   const results: PlatformResult[] = await Promise.all([
     safeFetch(
       "youtube",
-      () => youtube.getNormalizedMetrics(ytToken!.accessToken, ytToken!.scope, 28),
+      // Google: a 401 forces a refresh (retry once, or needsReconnect), see withTokenRetry.
+      () => withTokenRetry(ytToken!, (t) => youtube.getNormalizedMetrics(t.accessToken, t.scope, 28)),
       youtube.hasAnalyticsScope(ytToken?.scope),
     ),
     safeFetch(

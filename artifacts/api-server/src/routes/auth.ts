@@ -7,7 +7,7 @@ import {
   ConnectFacebookBody,
   DisconnectPlatformParams,
 } from "@workspace/api-zod";
-import { encryptToken, safeDecrypt } from "../utils/crypto.js";
+import { encryptToken, tryDecrypt } from "../utils/crypto.js";
 import { HttpError } from "../utils/http.js";
 import { revokeGoogleToken } from "../services/refreshers/google.js";
 import { configuredPlatforms } from "../services/oauthCredentials.js";
@@ -348,7 +348,12 @@ async function revokeIfLastGoogleConnection(
       .limit(1);
     if (siblingRow) return false;
 
-    const token = row.refreshToken ? safeDecrypt(row.refreshToken) : safeDecrypt(row.accessToken);
+    // Strict decryption (legacy plaintext rows are used as is): never send ciphertext to Google.
+    const token = tryDecrypt(row.refreshToken || row.accessToken);
+    if (token === null) {
+      log.warn({ ...logCtx, reason: "decrypt_failed" }, "Google revoke skipped: stored token cannot be decrypted (check TOKEN_SECRET)");
+      return false;
+    }
     if (!token) return false;
     await revokeGoogleToken(token);
     return true;

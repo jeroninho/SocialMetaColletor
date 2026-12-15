@@ -336,4 +336,183 @@ describe.skipIf(!liveAvailable)("token lifecycle — live Postgres", () => {
     const row = await readRow(expiredId);
     expect(row.status).toBe("active");
   });
+  // ─── I-2: strict decryption of the refresh token ──────────────────────────
+
+  /** Ciphertext made with another key: shaped like ours, but our key cannot open it. */
+  function encryptWithOtherKey(plain: string): string {
+    const saved = process.env["TOKEN_SECRET"];
+    process.env["TOKEN_SECRET"] = "1".repeat(64);
+    try {
+      return encryptToken(plain);
+    } finally {
+      process.env["TOKEN_SECRET"] = saved;
+    }
+  }
+
+  it("undecryptable refresh token (wrong TOKEN_SECRET): no Google call, stays active, refresh_failures + 1", async () => {
+    const id = await seedToken("youtube", {
+      refreshToken: encryptWithOtherKey("old-refresh"),
+      expiresAt: new Date(Date.now() + 2 * 60_000),
+    });
+    stubGoogle(() => jsonResponse({ error: "invalid_grant" }, 400));
+
+    const result = await lifecycle.getUsableToken(WS, "youtube");
+    expect(googleCalls).toBe(0);
+    expect(result.kind).toBe("ok");
+
+    const row = await readRow(id);
+    expect(row.status).toBe("active");
+    expect(row.status_reason).toBeNull();
+    expect(row.refresh_failures).toBe(1);
+  });
+
+  it("missing TOKEN_SECRET: an encrypted refresh token is never sent to Google and the row stays active", async () => {
+    const id = await seedToken("youtube");
+    stubGoogle(() => jsonResponse({ error: "invalid_grant" }, 400));
+    const saved = process.env["TOKEN_SECRET"];
+    delete process.env["TOKEN_SECRET"];
+    let result: Awaited<ReturnType<Lifecycle["getUsableToken"]>>;
+    try {
+      result = await lifecycle.getUsableToken(WS, "youtube");
+    } finally {
+      process.env["TOKEN_SECRET"] = saved;
+    }
+    expect(googleCalls).toBe(0);
+    // Already expired: answered as expired, but NOT persisted as needs_reconnect.
+    expect(result).toEqual({ kind: "needs_reconnect", reason: "expired" });
+    const row = await readRow(id);
+    expect(row.status).toBe("active");
+    expect(row.refresh_failures).toBe(1);
+  });
+
+  it("a legacy plaintext refresh token (stored without TOKEN_SECRET) is still used as is", async () => {
+    const id = await seedToken("youtube", { refreshToken: "1//legacy-plain-refresh" });
+    stubGoogle(() => jsonResponse({ access_token: "new-access", expires_in: 3599 }));
+
+    const result = await lifecycle.getUsableToken(WS, "youtube");
+    expect(result.kind).toBe("ok");
+    expect(googleCalls).toBe(1);
+    expect(googleBodies[0]!.get("refresh_token")).toBe("1//legacy-plain-refresh");
+    const row = await readRow(id);
+    expect(row.status).toBe("active");
+    expect(decryptToken(row.access_token)).toBe("new-access");
+  });
+
+  // ─── I-3: provider 401 forces a refresh ───────────────────────────────────
+
+  const CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels";
+
+  /** Google token endpoint + YouTube channels; `channel(auth)` answers per Authorization header. */
+  function stubGoogleAndYoutube(
+    token: () => Response,
+    channel: (authorization: string | undefined) => Response,
+  ): { channelCalls: () => number } {
+    let channelCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        if (url === GOOGLE_TOKEN_URL) {
+          googleCalls += 1;
+          googleBodies.push(new URLSearchParams(String(init?.body ?? "")));
+          return token();
+        }
+        if (url.startsWith(CHANNELS_URL)) {
+          channelCalls += 1;
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          return channel(headers["Authorization"]);
+        }
+        throw new Error(`unexpected fetch to ${url}`);
+      }),
+    );
+    return { channelCalls: () => channelCalls };
+  }
+
+  const unauthorized = () =>
+    jsonResponse({ error: { code: 401, message: "Request had invalid authentication credentials.", status: "UNAUTHENTICATED" } }, 401);
+  const channelOk = () =>
+    jsonResponse({
+      items: [{
+        id: "UC_live",
+        snippet: { title: "Live Channel", description: "", publishedAt: "2021-01-01T00:00:00Z" },
+        statistics: { subscriberCount: "10", viewCount: "100", videoCount: "3" },
+      }],
+    });
+
+  const getChannel = () =>
+    request(app)
+      .get("/api/youtube/channel")
+      .set("Authorization", bearerForUser({ sub: USER }))
+      .set("X-Workspace-Id", WS);
+
+  it("YouTube 401 → forced refresh → invalid_grant → 409 needs_reconnect and the row is persisted as revoked", async () => {
+    // Fresh for another hour: only the 401 can trigger the refresh.
+    const id = await seedToken("youtube", { expiresAt: new Date(Date.now() + 60 * 60_000) });
+    const stub = stubGoogleAndYoutube(
+      () => jsonResponse({ error: "invalid_grant", error_description: "Token has been expired or revoked." }, 400),
+      unauthorized,
+    );
+
+    const res = await getChannel();
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: "needs_reconnect", platform: "youtube", reason: "revoked" });
+    expect(googleCalls).toBe(1);
+    expect(stub.channelCalls()).toBe(1);
+
+    const row = await readRow(id);
+    expect(row.status).toBe("needs_reconnect");
+    expect(row.status_reason).toBe("revoked");
+  });
+
+  it("YouTube 401 → forced refresh ok → the call is retried exactly once with the new token", async () => {
+    const id = await seedToken("youtube", { expiresAt: new Date(Date.now() + 60 * 60_000) });
+    const seen: Array<string | undefined> = [];
+    const stub = stubGoogleAndYoutube(
+      () => jsonResponse({ access_token: "new-access", expires_in: 3599 }),
+      (auth) => {
+        seen.push(auth);
+        return auth === "Bearer new-access" ? channelOk() : unauthorized();
+      },
+    );
+
+    const res = await getChannel();
+    expect(res.status).toBe(200);
+    expect(res.body.title).toBe("Live Channel");
+    expect(googleCalls).toBe(1);
+    expect(stub.channelCalls()).toBe(2);
+    expect(seen).toEqual(["Bearer old-access", "Bearer new-access"]);
+    const row = await readRow(id);
+    expect(row.status).toBe("active");
+    expect(decryptToken(row.access_token)).toBe("new-access");
+  });
+
+  it("YouTube 401 even after the refresh: one retry only, then 502 with a stable code and no provider text", async () => {
+    await seedToken("youtube", { expiresAt: new Date(Date.now() + 60 * 60_000) });
+    const stub = stubGoogleAndYoutube(() => jsonResponse({ access_token: "new-access", expires_in: 3599 }), unauthorized);
+
+    const res = await getChannel();
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe("youtube_data_api_failed");
+    expect(res.body).not.toHaveProperty("message");
+    expect(JSON.stringify(res.body)).not.toContain("authentication");
+    expect(JSON.stringify(res.body)).not.toContain("googleapis");
+    expect(googleCalls).toBe(1);
+    expect(stub.channelCalls()).toBe(2);
+  });
+
+  it("dashboard: YouTube 401 → forced refresh → invalid_grant → youtube reported as needsReconnect", async () => {
+    const id = await seedToken("youtube", { expiresAt: new Date(Date.now() + 60 * 60_000) });
+    stubGoogleAndYoutube(() => jsonResponse({ error: "invalid_grant" }, 400), unauthorized);
+
+    const res = await request(app)
+      .get("/api/dashboard/summary")
+      .set("Authorization", bearerForUser({ sub: USER }))
+      .set("X-Workspace-Id", WS);
+    expect(res.status).toBe(200);
+    const yt = (res.body.platformBreakdown as Array<{ platform: string; needsReconnect: boolean; connected: boolean }>)
+      .find((p) => p.platform === "youtube");
+    expect(yt).toMatchObject({ connected: true, needsReconnect: true });
+    expect(googleCalls).toBe(1);
+    expect((await readRow(id)).status).toBe("needs_reconnect");
+  });
 });

@@ -211,6 +211,30 @@ test.describe("Connections page UI", () => {
     });
   });
 
+  test("an unknown platform in the redirect is never echoed in the toast (no spoofing)", async ({ page, registerAndLogin }) => {
+    await registerAndLogin(page);
+    await page.route(STATUS_RE, (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify(buildStatus()) }),
+    );
+    const spoof = "<b>xyz</b>";
+    await page.goto(`/connections?oauth_status=success&platform=${encodeURIComponent(spoof)}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByText("Conexão com a rede concluída!", { exact: false }).first()).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.locator("body")).not.toContainText(spoof);
+    await expect(page.locator("body")).not.toContainText("xyz");
+
+    await page.goto(`/connections?oauth_status=error&platform=${encodeURIComponent(spoof)}&reason=provider_error`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByText("A rede não conseguiu concluir a conexão", { exact: false }).first()).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.locator("body")).not.toContainText("xyz");
+  });
+
   test("disconnect asks for confirmation; only the confirm button POSTs", async ({ page, registerAndLogin }) => {
     await registerAndLogin(page);
     const connected = (name: string) => ({

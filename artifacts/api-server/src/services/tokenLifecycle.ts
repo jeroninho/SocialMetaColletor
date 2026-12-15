@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { db, tokensTable, type Token } from "@workspace/db";
 import { logger } from "../lib/logger.js";
-import { safeDecrypt, safeEncrypt } from "../utils/crypto.js";
+import { safeEncrypt, tryDecrypt } from "../utils/crypto.js";
+import { errorFields } from "../utils/errorFields.js";
 import { getCreds } from "./oauthCredentials.js";
 import { getWorkspaceToken } from "./workspaceData.js";
 import { getRefresher, registerRefresher, PermanentRefreshError } from "./refreshers/registry.js";
@@ -176,7 +177,7 @@ export async function refreshTokenLocked(
         platform: row?.platform,
         workspaceId: row?.workspaceId,
         result: code === PG_LOCK_NOT_AVAILABLE ? "lock_timeout" : "refresh_error",
-        error: err instanceof Error ? err.message : "unknown",
+        ...errorFields(err),
       },
       "token lifecycle: refresh not completed, using current token state",
     );
@@ -191,7 +192,27 @@ export async function refreshTokenLocked(
 export type RefreshOptions = {
   /** Extra time added to the platform margin when deciding the token is still fresh (the sweep looks ahead). */
   extraMarginMs?: number;
+  /**
+   * Refresh even if `expires_at` says the token is fresh: the provider just
+   * answered 401 for it (revoked or invalidated early). Still takes the row
+   * lock and still respects the transient backoff.
+   */
+  force?: boolean;
+  /**
+   * With `force`: the stored (encrypted) access token the provider rejected.
+   * If the row no longer holds it, someone refreshed while we waited for the
+   * lock, so the freshness check applies again (no second provider call).
+   */
+  staleAccessToken?: string;
 };
+
+/** The stored refresh token could not be decrypted (missing/wrong TOKEN_SECRET): transient, never sent. */
+class DecryptFailedError extends Error {
+  constructor() {
+    super("decrypt_failed");
+    this.name = "DecryptFailedError";
+  }
+}
 
 async function refreshInTransaction(tokenId: number, now: Date, opts: RefreshOptions): Promise<UsableToken> {
   return db.transaction(async (tx) => {
@@ -210,8 +231,10 @@ async function refreshInTransaction(tokenId: number, now: Date, opts: RefreshOpt
     }
 
     const refresher = getRefresher(row.platform);
+    const forced = !!opts.force
+      && (opts.staleAccessToken === undefined || row.accessToken === opts.staleAccessToken);
     // Someone else refreshed while we waited for the lock.
-    if (isFresh(row, marginFor(row.platform) + (opts.extraMarginMs ?? 0), now)) {
+    if (!forced && isFresh(row, marginFor(row.platform) + (opts.extraMarginMs ?? 0), now)) {
       return { kind: "ok", token: row } as const;
     }
 
@@ -229,10 +252,15 @@ async function refreshInTransaction(tokenId: number, now: Date, opts: RefreshOpt
       const creds = await getCreds(row.platform, tx);
       if (!creds) throw new Error("oauth_not_configured");
 
+      // Strict: ciphertext we cannot open is never sent to the provider (it
+      // would answer invalid_grant and the grant would be judged dead).
+      const refreshPlain = tryDecrypt(row.refreshToken);
+      if (refreshPlain === null) throw new DecryptFailedError();
       const plain: Token = {
         ...row,
-        accessToken: safeDecrypt(row.accessToken),
-        refreshToken: safeDecrypt(row.refreshToken),
+        // Refreshers only need the refresh token; never pass on undecryptable ciphertext.
+        accessToken: tryDecrypt(row.accessToken) ?? "",
+        refreshToken: refreshPlain,
       };
       const result = await refresher.refresh(plain, creds);
 
@@ -262,10 +290,17 @@ async function refreshInTransaction(tokenId: number, now: Date, opts: RefreshOpt
         .update(tokensTable)
         .set({ refreshFailures: sql`${tokensTable.refreshFailures} + 1`, updatedAt: now })
         .where(eq(tokensTable.id, row.id));
-      logger.warn(
-        { ...log, result: "transient_failure", error: err instanceof Error ? err.message : "unknown" },
-        "token lifecycle: refresh failed, will retry after backoff",
-      );
+      if (err instanceof DecryptFailedError) {
+        logger.error(
+          { ...log, result: "transient_failure", reason: "decrypt_failed" },
+          "token lifecycle: stored refresh token cannot be decrypted (check TOKEN_SECRET); provider not called",
+        );
+      } else {
+        logger.warn(
+          { ...log, result: "transient_failure", ...errorFields(err) },
+          "token lifecycle: refresh failed, will retry after backoff",
+        );
+      }
       return transientOutcome(row, now);
     }
   });

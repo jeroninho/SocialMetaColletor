@@ -486,18 +486,20 @@ export default function Connections() {
     if (notifiedRef.current) return;
     const params = new URLSearchParams(search);
     const status = params.get("oauth_status");
-    const platform = params.get("platform");
+    const rawPlatform = params.get("platform");
+    // Only known platforms are named: the URL param is never echoed (no toast spoofing).
+    const platform = rawPlatform && Object.prototype.hasOwnProperty.call(PLATFORM_LABELS, rawPlatform) ? rawPlatform : null;
     const reason = params.get("reason");
 
     if (status !== "success" && status !== "error") return;
-    if (status === "success" && !platform) return;
+    if (status === "success" && !rawPlatform) return;
     notifiedRef.current = true;
 
-    const platformLabel = platform ? (PLATFORM_LABELS[platform] ?? platform) : GENERIC_NETWORK;
+    const platformLabel = platform ? PLATFORM_LABELS[platform] : GENERIC_NETWORK;
 
     if (status === "success") {
       toast({
-        title: `${platformLabel} conectado com sucesso!`,
+        title: platform ? `${platformLabel} conectado com sucesso!` : `Conexão com ${GENERIC_NETWORK} concluída!`,
         description: `Sua conta foi vinculada ao SocialMetaCollector.`,
       });
       queryClient.invalidateQueries({ queryKey: getGetAuthStatusQueryKey() });

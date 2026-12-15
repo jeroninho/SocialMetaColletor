@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, lt, not, or, sql } from "drizzle-orm";
 import { db, tokensTable, type Token } from "@workspace/db";
 import { logger } from "../lib/logger.js";
+import { errorFields } from "../utils/errorFields.js";
 import { deleteStaleOauthFlows } from "./oauthFlows.js";
 // Importing the lifecycle registers the Google refresher (youtube, ga4).
 import { getRefresher, inBackoffSql, refreshTokenLocked, refresherPlatforms } from "./tokenLifecycle.js";
@@ -92,7 +93,7 @@ export async function runTokenSweep(
       } catch (err) {
         result.failed += 1;
         logger.error(
-          { tokenId: token.id, platform: token.platform, error: err instanceof Error ? err.message : "unknown" },
+          { tokenId: token.id, platform: token.platform, ...errorFields(err) },
           "token sweep: unexpected error on one connection",
         );
       }
@@ -122,7 +123,7 @@ export function startTokenSweep(): () => void {
     try {
       await runTokenSweep();
     } catch (err) {
-      logger.error({ error: err instanceof Error ? err.message : "unknown" }, "token sweep: run failed");
+      logger.error({ ...errorFields(err) }, "token sweep: run failed");
     } finally {
       running = false;
     }

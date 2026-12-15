@@ -218,6 +218,31 @@ describe.skipIf(!liveAvailable)("auth status and safe disconnect — live Postgr
       expect(await platformsIn(OTHER_WS)).toEqual(["ga4"]);
     });
 
+    it("an undecryptable refresh token (wrong TOKEN_SECRET) skips the revoke (no ciphertext sent) and still deletes", async () => {
+      process.env["TOKEN_SECRET"] = "1".repeat(64);
+      const otherKeyCiphertext = encryptToken("yt-refresh-plain");
+      process.env["TOKEN_SECRET"] = "0".repeat(64);
+      await seedToken("youtube", { refreshToken: otherKeyCiphertext });
+      const installed = revokeMock();
+      const res = await as(EDITOR).post("/api/auth/youtube/disconnect");
+      installed.restore();
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ success: true, revoked: false });
+      expect(installed.calls).toHaveLength(0);
+      expect(await platformsIn()).toEqual([]);
+    });
+
+    it("a legacy plaintext refresh token is revoked as is", async () => {
+      await seedToken("youtube", { refreshToken: "1//legacy-plain-refresh" });
+      const installed = revokeMock();
+      const res = await as(EDITOR).post("/api/auth/youtube/disconnect");
+      installed.restore();
+
+      expect(res.body).toMatchObject({ success: true, revoked: true });
+      expect(new URLSearchParams(String(installed.calls[0]!.init?.body)).get("token")).toBe("1//legacy-plain-refresh");
+    });
+
     it("ga4 with youtube connected=false counts as not connected and revokes the access token when there is no refresh token", async () => {
       await seedToken("ga4");
       await seedToken("youtube", { connected: false });
