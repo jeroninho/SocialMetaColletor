@@ -129,3 +129,46 @@ export async function httpGet<T = unknown>(
     clearTimeout(timer);
   }
 }
+
+interface HttpPostFormOptions {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxBytes?: number;
+}
+
+/**
+ * POST an `application/x-www-form-urlencoded` body with a timeout. Same
+ * contract as `httpGet`: throws `HttpError` on a non-2xx answer (its message
+ * carries only the status and URL, never the body sent) and aborts after `timeoutMs`.
+ */
+export async function httpPostForm<T = unknown>(
+  url: string,
+  form: Record<string, string>,
+  opts: HttpPostFormOptions = {},
+): Promise<HttpResponse<T>> {
+  const { headers, timeoutMs = 8000, maxBytes = DEFAULT_MAX_RESPONSE_BYTES } = opts;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
+      body: new URLSearchParams(form).toString(),
+      signal: controller.signal,
+    });
+    const ct = res.headers.get("content-type") ?? "";
+    const text = await readBodyWithLimit(res, maxBytes, url, controller);
+    let data: T;
+    try {
+      data = ct.includes("application/json") && text ? (JSON.parse(text) as T) : (text as unknown as T);
+    } catch {
+      data = text as unknown as T;
+    }
+    if (!res.ok) {
+      throw new HttpError(res.status, data, `HTTP ${res.status} for ${url}`);
+    }
+    return { status: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}

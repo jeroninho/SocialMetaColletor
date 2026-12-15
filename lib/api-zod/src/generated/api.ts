@@ -37,13 +37,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   instagram: zod.object({
@@ -55,13 +76,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   facebook: zod.object({
@@ -73,13 +115,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   tiktok: zod.object({
@@ -91,13 +154,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   twitter: zod.object({
@@ -109,13 +193,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   ga4: zod.object({
@@ -127,13 +232,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   threads: zod.object({
@@ -145,13 +271,34 @@ export const GetAuthStatusResponse = zod.object({
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
 });
@@ -252,6 +399,11 @@ export const DisconnectPlatformHeader = zod.object({
 export const DisconnectPlatformResponse = zod.object({
   success: zod.boolean(),
   message: zod.string(),
+  revoked: zod
+    .boolean()
+    .describe(
+      "True when the grant was revoked at the provider (Google, only when the sibling YouTube\/GA4 connection is not connected in the workspace).",
+    ),
 });
 
 /**

@@ -1,13 +1,16 @@
 import { Router } from "express";
 import { and, eq, sql } from "drizzle-orm";
-import { db, tokensTable } from "@workspace/db";
+import { db, tokensTable, type Token } from "@workspace/db";
 import {
   ConnectYoutubeBody,
   ConnectInstagramBody,
   ConnectFacebookBody,
   DisconnectPlatformParams,
 } from "@workspace/api-zod";
-import { encryptToken } from "../utils/crypto.js";
+import { encryptToken, safeDecrypt } from "../utils/crypto.js";
+import { HttpError } from "../utils/http.js";
+import { revokeGoogleToken } from "../services/refreshers/google.js";
+import { configuredPlatforms } from "../services/oauthCredentials.js";
 import { YOUTUBE_ANALYTICS_SCOPE } from "../services/YouTubeProvider.js";
 import { cacheDelByPattern, providerMetricsPrefix, wsKey } from "../services/RedisClient.js";
 import { workspaceContext, requireRole } from "../middleware/workspace.js";
@@ -157,35 +160,47 @@ function isValidationError(err: unknown): err is { status: number; message: stri
   );
 }
 
+const STATUS_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter", "ga4", "threads"] as const;
+
+type PlatformAuthStatus = {
+  connected: boolean;
+  configured: boolean;
+  status: "active" | "needs_reconnect" | null;
+  statusReason: string | null;
+  accountName?: string;
+  connectedAt?: Date;
+  expiresAt?: Date | null;
+  needsReconnect?: boolean;
+  missingScopes?: string[];
+};
+
 router.get("/auth/status", workspaceContext, async (req, res) => {
   try {
-    const tokens = (await listWorkspaceTokens(req.workspace!.id)).filter((t) => t.connected);
+    const [tokens, configured] = await Promise.all([
+      listWorkspaceTokens(req.workspace!.id).then((rows) => rows.filter((t) => t.connected)),
+      configuredPlatforms(STATUS_PLATFORMS),
+    ]);
 
-    const statusMap: Record<string, {
-      connected: boolean;
-      accountName?: string;
-      connectedAt?: Date;
-      expiresAt?: Date | null;
-      needsReconnect?: boolean;
-      missingScopes?: string[];
-    }> = {
-      youtube: { connected: false },
-      instagram: { connected: false },
-      facebook: { connected: false },
-      tiktok: { connected: false },
-      twitter: { connected: false },
-      ga4: { connected: false },
-      threads: { connected: false },
-    };
+    const statusMap: Record<string, PlatformAuthStatus> = {};
+    for (const p of STATUS_PLATFORMS) {
+      statusMap[p] = { connected: false, configured: configured[p] ?? false, status: null, statusReason: null };
+    }
 
     for (const token of tokens) {
       const missingScopes = computeMissingScopes(token.platform, token.scope);
+      const status = token.status === "needs_reconnect" ? "needs_reconnect" : "active";
+      const statusReason = status === "needs_reconnect"
+        ? token.statusReason ?? "expired"
+        : missingScopes.length > 0 ? "scope_missing" : null;
       statusMap[token.platform] = {
         connected: token.connected,
+        configured: configured[token.platform] ?? false,
+        status,
+        statusReason,
         accountName: token.accountName,
         connectedAt: token.connectedAt,
         expiresAt: token.expiresAt,
-        needsReconnect: missingScopes.length > 0,
+        needsReconnect: status === "needs_reconnect" || missingScopes.length > 0,
         missingScopes,
       };
     }
@@ -296,6 +311,46 @@ router.post("/auth/facebook/connect", workspaceContext, requireRole("editor"), a
   }
 });
 
+/** YouTube and GA4 share one Google grant: revoking it ends both (spec 5.7). */
+const GOOGLE_SIBLING: Record<string, string> = { youtube: "ga4", ga4: "youtube" };
+
+/**
+ * Revokes the Google grant of a deleted row unless the sibling platform is
+ * still connected in the same workspace. Never throws: a failed revoke is
+ * logged (without the token) and the disconnect goes on.
+ */
+async function revokeIfLastGoogleConnection(
+  log: { warn: (obj: object, msg: string) => void },
+  workspaceId: string,
+  row: Token,
+): Promise<boolean> {
+  const sibling = GOOGLE_SIBLING[row.platform];
+  if (!sibling) return false;
+  const logCtx = { platform: row.platform, workspaceId };
+  try {
+    const [siblingRow] = await db
+      .select({ id: tokensTable.id })
+      .from(tokensTable)
+      .where(and(
+        eq(tokensTable.workspaceId, workspaceId),
+        eq(tokensTable.platform, sibling),
+        eq(tokensTable.connected, true),
+      ))
+      .limit(1);
+    if (siblingRow) return false;
+
+    const token = row.refreshToken ? safeDecrypt(row.refreshToken) : safeDecrypt(row.accessToken);
+    if (!token) return false;
+    await revokeGoogleToken(token);
+    return true;
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : undefined;
+    const reason = err instanceof Error && err.name === "AbortError" ? "timeout" : err instanceof Error ? err.name : "unknown";
+    log.warn({ ...logCtx, status, reason }, "Google revoke failed; disconnect continues");
+    return false;
+  }
+}
+
 router.post("/auth/:platform/disconnect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = DisconnectPlatformParams.safeParse(req.params);
   if (!parsed.success) {
@@ -306,11 +361,15 @@ router.post("/auth/:platform/disconnect", workspaceContext, requireRole("editor"
 
   try {
     const workspaceId = req.workspace!.id;
-    await db
+    const deleted = await db
       .delete(tokensTable)
-      .where(and(eq(tokensTable.workspaceId, workspaceId), eq(tokensTable.platform, platform)));
+      .where(and(eq(tokensTable.workspaceId, workspaceId), eq(tokensTable.platform, platform)))
+      .returning();
     await invalidatePlatformCache(workspaceId, platform);
-    res.json({ success: true, message: `${platform} disconnected successfully` });
+    // Works with any status: the row is gone before the (best-effort) revoke.
+    const row = deleted[0];
+    const revoked = row ? await revokeIfLastGoogleConnection(req.log, workspaceId, row) : false;
+    res.json({ success: true, message: `${platform} disconnected successfully`, revoked });
   } catch (err) {
     req.log.error({ err }, "Error disconnecting platform");
     res.status(500).json({ error: "Internal server error" });

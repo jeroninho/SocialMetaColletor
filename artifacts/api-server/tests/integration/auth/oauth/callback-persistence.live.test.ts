@@ -295,9 +295,7 @@ describe.skipIf(!liveAvailable)("YouTube OAuth callback — live Postgres persis
 
     const location = new URL(res.headers["location"] as string);
     expect(location.searchParams.get("oauth_status")).toBe("error");
-    expect(location.searchParams.get("message")).toBe(
-      "Você não tem mais permissão para conectar contas neste workspace.",
-    );
+    expect(location.searchParams.get("reason")).toBe("forbidden");
     expect(installed.calls).toHaveLength(0);
     const countRes = await handle.pool.query<{ count: string }>("SELECT COUNT(*)::text as count FROM tokens");
     expect(countRes.rows[0]!.count).toBe("0");
@@ -355,9 +353,14 @@ describe.skipIf(!liveAvailable)("OAuth disconnect — live Postgres", () => {
       { workspaceId: "ws-test-1", platform: "instagram", accountName: "IG", accessToken: "ct-ig" },
     ]);
 
+    // No ga4 in the workspace: the disconnect revokes at Google (mocked).
+    const installed = installFetchMock({
+      routes: [{ match: (url) => url.startsWith("https://oauth2.googleapis.com/revoke"), respond: () => ({ body: {} }) }],
+    });
     const res = await asMember(app).post("/api/auth/youtube/disconnect").send({});
+    installed.restore();
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true });
+    expect(res.body).toMatchObject({ success: true, revoked: true });
 
     const remaining = await handle.db.select().from(tokensTable);
     expect(remaining.map((r) => r.platform).sort()).toEqual(["facebook", "instagram"]);

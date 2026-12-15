@@ -74,3 +74,26 @@ export async function getCreds(
 
   return null;
 }
+
+/**
+ * Which of `platforms` have credentials, with the same rule as `getCreds`
+ * (panel row, then the .env pair, then the sibling's panel row) but in a
+ * single query that reads only the platform names, never the secrets.
+ */
+export async function configuredPlatforms(platforms: readonly string[]): Promise<Record<string, boolean>> {
+  let panel = new Set<string>();
+  try {
+    const rows = await db.select({ platform: oauthCredentialsTable.platform }).from(oauthCredentialsTable);
+    panel = new Set(rows.map((r) => r.platform));
+  } catch {
+    // Same as getCreds: a failed panel read falls back to the .env.
+  }
+  const out: Record<string, boolean> = {};
+  for (const p of platforms) {
+    const env = ENV_MAP[p];
+    const fromEnv = !!env && !!process.env[env.idKey] && !!process.env[env.secretKey];
+    const sibling = CREDS_FALLBACK_PLATFORM[p];
+    out[p] = panel.has(p) || fromEnv || (!!sibling && panel.has(sibling));
+  }
+  return out;
+}

@@ -1,4 +1,5 @@
 import { PermanentRefreshError, type Refresher } from "./registry.js";
+import { httpPostForm } from "../../utils/http.js";
 
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_REFRESH_MARGIN_MS = 5 * 60_000;
@@ -73,3 +74,19 @@ export function makeGoogleRefresher(opts: { timeoutMs?: number } = {}): Refreshe
 }
 
 export const googleRefresher: Refresher = makeGoogleRefresher();
+
+export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
+const REVOKE_TIMEOUT_MS = 5_000;
+
+/**
+ * Revokes a Google grant (`POST /revoke`, token in the form body, never in the
+ * URL). Revoking either the refresh or the access token ends the whole grant,
+ * which YouTube and GA4 share. Throws on timeout, network error or non-2xx;
+ * the error never contains the token.
+ */
+export async function revokeGoogleToken(
+  token: string,
+  opts: { timeoutMs?: number } = {},
+): Promise<void> {
+  await httpPostForm(GOOGLE_REVOKE_URL, { token }, { timeoutMs: opts.timeoutMs ?? REVOKE_TIMEOUT_MS });
+}

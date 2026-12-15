@@ -223,7 +223,11 @@ describe.skipIf(!liveAvailable)("GET /api/dashboard/summary — live Postgres, w
     await seedToken("ws-a", "youtube");
     await seedToken("ws-b", "youtube");
 
+    const installed = installFetchMock({
+      routes: [{ match: (url) => url.startsWith("https://oauth2.googleapis.com/revoke"), respond: () => ({ body: {} }) }],
+    });
     const res = await asUser("ua", "ws-a").post("/api/auth/youtube/disconnect");
+    installed.restore();
     expect(res.status).toBe(200);
 
     const { rows } = await handle.pool.query<{ workspace_id: string }>("SELECT workspace_id FROM tokens");

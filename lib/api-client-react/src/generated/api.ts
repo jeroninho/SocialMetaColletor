@@ -23,6 +23,7 @@ import type {
   ComparatorResponse,
   CreatedInvite,
   DashboardSummary,
+  DisconnectResponse,
   EngagementTrends,
   FacebookPage,
   FacebookPostList,
@@ -45,7 +46,6 @@ import type {
   OAuthConnectResponse,
   PlatformAnalytics,
   RecentMetadataList,
-  SuccessResponse,
   SyncBody,
   SyncResponse,
   WorkspaceInviteList,
@@ -504,8 +504,8 @@ export const disconnectPlatform = async (
     | "ga4"
     | "threads",
   options?: RequestInit,
-): Promise<SuccessResponse> => {
-  return customFetch<SuccessResponse>(getDisconnectPlatformUrl(platform), {
+): Promise<DisconnectResponse> => {
+  return customFetch<DisconnectResponse>(getDisconnectPlatformUrl(platform), {
     ...options,
     method: "POST",
   });

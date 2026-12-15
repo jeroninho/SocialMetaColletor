@@ -9,16 +9,41 @@ export interface HealthStatus {
   status: string;
 }
 
+/**
+ * Health of the connection; null when the platform is not connected.
+ * @nullable
+ */
+export type PlatformAuthStatusStatus =
+  | (typeof PlatformAuthStatusStatus)[keyof typeof PlatformAuthStatusStatus]
+  | null;
+
+export const PlatformAuthStatusStatus = {
+  active: "active",
+  needs_reconnect: "needs_reconnect",
+} as const;
+
 export interface PlatformAuthStatus {
   connected: boolean;
   accountName?: string;
   connectedAt?: string;
   /** @nullable */
   expiresAt?: string | null;
-  /** True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize. */
+  /** True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize. */
   needsReconnect?: boolean;
   /** List of OAuth scopes that are required but missing from the stored grant. */
   missingScopes?: string[];
+  /** True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's). */
+  configured: boolean;
+  /**
+   * Health of the connection; null when the platform is not connected.
+   * @nullable
+   */
+  status: PlatformAuthStatusStatus;
+  /**
+   * Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.
+   * @nullable
+   */
+  statusReason: string | null;
 }
 
 export interface AuthStatus {
@@ -40,6 +65,13 @@ export interface OAuthConnectResponse {
   success: boolean;
   platform: string;
   accountName: string;
+}
+
+export interface DisconnectResponse {
+  success: boolean;
+  message: string;
+  /** True when the grant was revoked at the provider (Google, only when the sibling YouTube/GA4 connection is not connected in the workspace). */
+  revoked: boolean;
 }
 
 export interface SuccessResponse {

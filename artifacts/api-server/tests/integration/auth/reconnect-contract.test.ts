@@ -94,8 +94,10 @@ describe("Reconnect contract — /api/auth/status drives the connections-page ba
     state.rows = [];
     const res = await asMember(app, { role: "viewer" }).get("/api/auth/status");
     expect(res.status).toBe(200);
-    expect(res.body.youtube).toEqual({ connected: false });
-    expect(res.body.facebook).toEqual({ connected: false });
-    expect(res.body.instagram).toEqual({ connected: false });
+    // configured depends on the environment's credentials (.env); status is null while not connected.
+    const notConnected = { connected: false, configured: expect.any(Boolean), status: null, statusReason: null };
+    expect(res.body.youtube).toEqual(notConnected);
+    expect(res.body.facebook).toEqual(notConnected);
+    expect(res.body.instagram).toEqual(notConnected);
   });
 });

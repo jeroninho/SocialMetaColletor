@@ -33,22 +33,24 @@ beforeAll(async () => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("YouTube OAuth init endpoint", () => {
-  it("returns 401 without a connect nonce", async () => {
+  it("redirects with reason=flow_expired without a connect nonce", async () => {
     const res = await request(app).get("/api/auth/youtube/connect").redirects(0);
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers["location"] as string).searchParams.get("reason")).toBe("flow_expired");
   });
 
   it("rejects a nonce that was already used", async () => {
     const nonce = await connectNonce(app);
     await request(app).get(`/api/auth/youtube/connect?nonce=${nonce}`).redirects(0);
     const res = await request(app).get(`/api/auth/youtube/connect?nonce=${nonce}`).redirects(0);
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers["location"] as string).searchParams.get("reason")).toBe("flow_expired");
   });
 
-  it("returns 503 when YOUTUBE_CLIENT_ID is not configured", async () => {
+  it("redirects with reason=not_configured when YOUTUBE_CLIENT_ID is not configured", async () => {
     const res = await request(app).get(`/api/auth/youtube/connect?nonce=${await connectNonce(app)}`).redirects(0);
-    expect(res.status).toBe(503);
-    expect(res.body.error).toMatch(/not configured/i);
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers["location"] as string).searchParams.get("reason")).toBe("not_configured");
   });
 
   it("redirects to Google with all required OAuth params when configured", async () => {

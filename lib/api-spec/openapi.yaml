@@ -138,7 +138,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SuccessResponse"
+                $ref: "#/components/schemas/DisconnectResponse"
 
   /youtube/channel:
     get:
@@ -1013,14 +1013,27 @@ components:
           format: date-time
         needsReconnect:
           type: boolean
-          description: True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.
+          description: True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.
         missingScopes:
           type: array
           items:
             type: string
           description: List of OAuth scopes that are required but missing from the stored grant.
+        configured:
+          type: boolean
+          description: True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).
+        status:
+          type: [string, "null"]
+          enum: [active, needs_reconnect, null]
+          description: Health of the connection; null when the platform is not connected.
+        statusReason:
+          type: [string, "null"]
+          description: Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.
       required:
         - connected
+        - configured
+        - status
+        - statusReason
 
     OAuthConnectBody:
       type: object
@@ -1046,6 +1059,21 @@ components:
         - success
         - platform
         - accountName
+
+    DisconnectResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        revoked:
+          type: boolean
+          description: True when the grant was revoked at the provider (Google, only when the sibling YouTube/GA4 connection is not connected in the workspace).
+      required:
+        - success
+        - message
+        - revoked
 
     SuccessResponse:
       type: object

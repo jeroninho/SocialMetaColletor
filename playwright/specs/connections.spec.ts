@@ -11,13 +11,18 @@ import { test, expect } from "../fixtures/test-user.js";
 
 const STATUS_RE = /\/api\/auth\/status$/;
 
+/** Not connected, app configured: the shape GET /auth/status returns per platform. */
+const NOT_CONNECTED = { connected: false, configured: true, status: null, statusReason: null };
+
 function buildStatus(overrides: Record<string, unknown> = {}) {
   return {
-    youtube: { connected: false },
-    instagram: { connected: false },
-    facebook: { connected: false },
-    tiktok: { connected: false },
-    twitter: { connected: false },
+    youtube: NOT_CONNECTED,
+    instagram: NOT_CONNECTED,
+    facebook: NOT_CONNECTED,
+    tiktok: NOT_CONNECTED,
+    twitter: NOT_CONNECTED,
+    ga4: NOT_CONNECTED,
+    threads: NOT_CONNECTED,
     ...overrides,
   };
 }
@@ -59,6 +64,9 @@ test.describe("Connections page UI", () => {
               expiresAt: new Date(Date.now() + 3600_000).toISOString(),
               needsReconnect: false,
               missingScopes: [],
+              configured: true,
+              status: "active",
+              statusReason: null,
             },
           }),
         ),
@@ -86,6 +94,9 @@ test.describe("Connections page UI", () => {
               expiresAt: new Date(Date.now() + 3600_000).toISOString(),
               needsReconnect: true,
               missingScopes: ["https://www.googleapis.com/auth/yt-analytics.readonly"],
+              configured: true,
+              status: "active",
+              statusReason: "scope_missing",
             },
           }),
         ),

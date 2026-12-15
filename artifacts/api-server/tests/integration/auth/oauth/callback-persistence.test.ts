@@ -297,9 +297,7 @@ describe("OAuth workspace binding (mocked)", () => {
     expect([302, 303]).toContain(res.status);
     const location = new URL(res.headers["location"] as string);
     expect(location.searchParams.get("oauth_status")).toBe("error");
-    expect(location.searchParams.get("message")).toBe(
-      "Você não tem mais permissão para conectar contas neste workspace.",
-    );
+    expect(location.searchParams.get("reason")).toBe("forbidden");
     expect(captured.last).toBeUndefined();
     expect(installed.calls).toHaveLength(0); // role check precedes the code exchange
   });
@@ -313,9 +311,7 @@ describe("OAuth workspace binding (mocked)", () => {
 
     const location = new URL(res.headers["location"] as string);
     expect(location.searchParams.get("oauth_status")).toBe("error");
-    expect(location.searchParams.get("message")).toBe(
-      "Você não tem mais permissão para conectar contas neste workspace.",
-    );
+    expect(location.searchParams.get("reason")).toBe("forbidden");
     expect(captured.last).toBeUndefined();
     expect(installed.calls).toHaveLength(0);
   });

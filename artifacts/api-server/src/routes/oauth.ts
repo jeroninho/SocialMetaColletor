@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response as ExpressResponse } from "express";
 import { sql } from "drizzle-orm";
 import { db, tokensTable } from "@workspace/db";
 import { safeEncrypt } from "../utils/crypto.js";
@@ -54,46 +54,146 @@ async function isConfigured(platform: string): Promise<boolean> {
 
 const router = Router();
 
+/** Platforms with an OAuth redirect flow (`GET /auth/{p}/connect` and `/callback`). */
+const OAUTH_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter", "ga4", "threads"] as const;
+type OAuthPlatform = (typeof OAUTH_PLATFORMS)[number];
+
+/**
+ * Reason codes of a failed login flow (spec 5.4). Only the code travels in the
+ * redirect; the front translates it. Provider text never reaches the URL.
+ */
+export type OAuthFlowReason = "flow_expired" | "not_configured" | "access_denied" | "forbidden" | "provider_error";
+
+/** Thrown inside a connect/callback handler to end the flow with a reason. */
+class OAuthFlowError extends Error {
+  constructor(readonly reason: OAuthFlowReason) {
+    super(`oauth flow failed: ${reason}`);
+    this.name = "OAuthFlowError";
+  }
+}
+
+type RouteRequest = Request;
+type RouteResponse = ExpressResponse;
+
 function getCallbackUrl(platform: string): string {
   return `${getBaseUrl()}/api/auth/${platform}/callback`;
 }
 
+/** `/connections?oauth_status=…&platform=…[&reason=…]` on the frontend origin. */
 function redirectToFrontend(
-  res: Parameters<typeof router.get>[1] extends (req: never, res: infer R) => void ? R : never,
+  res: RouteResponse,
   status: "success" | "error",
-  platform: string,
-  message?: string
+  platform: string | null,
+  reason?: OAuthFlowReason,
 ) {
   const url = new URL(`${getBaseUrl()}/connections`);
   url.searchParams.set("oauth_status", status);
-  url.searchParams.set("platform", platform);
-  if (message) url.searchParams.set("message", message);
+  if (platform) url.searchParams.set("platform", platform);
+  if (reason) url.searchParams.set("reason", reason);
   res.redirect(url.toString());
+}
+
+/** Log fields of an unexpected error: names and codes only (DB errors can carry query params). */
+function errorFields(err: unknown): Record<string, unknown> {
+  const e = err as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
+  return {
+    error: err instanceof Error ? err.name : typeof err,
+    code: e?.code ?? e?.cause?.code,
+  };
+}
+
+/**
+ * Wraps a connect/callback handler: any failure, expected (`OAuthFlowError`)
+ * or not (DB down, bug), ends in a redirect to the frontend with a reason
+ * code, never in a JSON/500 answer.
+ */
+function oauthFlowRoute(
+  platform: string | null,
+  handler: (req: RouteRequest, res: RouteResponse) => Promise<void>,
+) {
+  return async (req: RouteRequest, res: RouteResponse) => {
+    try {
+      await handler(req, res);
+    } catch (err) {
+      const reason = err instanceof OAuthFlowError ? err.reason : "provider_error";
+      if (!(err instanceof OAuthFlowError)) {
+        req.log.error({ platform, ...errorFields(err) }, "Unexpected error in OAuth flow");
+      }
+      if (res.headersSent) return;
+      try {
+        redirectToFrontend(res, "error", platform, reason);
+      } catch {
+        // Only reachable with an invalid APP_BASE_URL: still no JSON.
+        res.status(500).type("text/plain").send("OAuth flow failed.");
+      }
+    }
+  };
+}
+
+/** Consumes the connect nonce and loads the app credentials (spec 5.4 errors). */
+async function beginConnect(req: RouteRequest, platform: OAuthPlatform) {
+  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
+  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
+  if (!nonceCtx) throw new OAuthFlowError("flow_expired");
+  const creds = await getCreds(platform);
+  if (!creds) throw new OAuthFlowError("not_configured");
+  return { ...nonceCtx, creds };
+}
+
+/**
+ * Common start of every callback: provider error, single-use state (with its
+ * PKCE verifier when required), role re-check and credentials.
+ */
+async function beginCallback(req: RouteRequest, platform: OAuthPlatform, opts: { pkce?: boolean } = {}) {
+  const q = req.query as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
+  const providerError = str(q["error"]);
+  if (providerError) {
+    throw new OAuthFlowError(providerError === "access_denied" ? "access_denied" : "provider_error");
+  }
+
+  const state = str(q["state"]);
+  const stateResult = state ? await consumeOauthState(state, platform) : null;
+  if (!stateResult) throw new OAuthFlowError("flow_expired");
+  if (opts.pkce && !stateResult.codeVerifier) throw new OAuthFlowError("flow_expired");
+
+  const code = str(q["code"]);
+  if (!code) throw new OAuthFlowError("provider_error");
+
+  await assertCanConnect(stateResult.userId, stateResult.workspaceId);
+
+  const creds = await getCreds(platform);
+  if (!creds) throw new OAuthFlowError("not_configured");
+
+  return { ...stateResult, code, creds, codeVerifier: stateResult.codeVerifier ?? "" };
 }
 
 /**
  * Callbacks arrive from the provider without a session, so the role is
  * re-checked here: the user may have been demoted/removed since the connect.
- * Returns false (after redirecting with an error) when the user can no longer connect.
  */
-async function assertCanConnect(
-  req: Request,
-  res: Parameters<typeof redirectToFrontend>[0],
-  platform: string,
-  userId: string,
-  workspaceId: string,
-): Promise<boolean> {
-  let role: Awaited<ReturnType<typeof getMembershipRole>>;
-  try {
-    role = await getMembershipRole(userId, workspaceId);
-  } catch (err) {
-    req.log.error({ err, platform, workspaceId }, "Failed to verify workspace membership in OAuth callback");
-    redirectToFrontend(res, "error", platform, "Não foi possível verificar suas permissões. Tente novamente.");
-    return false;
+async function assertCanConnect(userId: string, workspaceId: string): Promise<void> {
+  const role = await getMembershipRole(userId, workspaceId);
+  if (!role || !roleAtLeast(role, "editor")) throw new OAuthFlowError("forbidden");
+}
+
+/** Reads the token endpoint answer; any non-2xx or missing access token is a provider error. */
+async function readTokenResponse(tokenRes: Response): Promise<Record<string, unknown> & { access_token: string }> {
+  if (!tokenRes.ok) throw new OAuthFlowError("provider_error");
+  const data = (await tokenRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!data || typeof data.access_token !== "string" || data.access_token.length === 0) {
+    throw new OAuthFlowError("provider_error");
   }
-  if (role && roleAtLeast(role, "editor")) return true;
-  redirectToFrontend(res, "error", platform, "Você não tem mais permissão para conectar contas neste workspace.");
-  return false;
+  return data as Record<string, unknown> & { access_token: string };
+}
+
+/** Network failures of the code exchange are provider errors too. */
+async function exchange(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new OAuthFlowError("provider_error");
+  }
 }
 
 async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
@@ -101,8 +201,14 @@ async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
 }
 
 router.post("/auth/connect-nonce", workspaceContext, requireRole("editor"), async (req, res) => {
-  const nonce = await createConnectNonce(req.user!.sub, req.workspace!.id);
-  res.json({ nonce });
+  // A JSON fetch from the app (not a navigation): a clean 500, no stack trace.
+  try {
+    const nonce = await createConnectNonce(req.user!.sub, req.workspace!.id);
+    res.json({ nonce });
+  } catch (err) {
+    req.log.error({ ...errorFields(err) }, "Failed to create connect nonce");
+    res.status(500).json({ error: "Internal server error" });
+  }
 });
 
 router.get("/auth/config", async (_req, res) => {
@@ -129,25 +235,10 @@ router.get("/auth/config", async (_req, res) => {
 
 // ─── YOUTUBE ────────────────────────────────────────────────────────────────
 
-router.get("/auth/youtube/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("youtube");
-  if (!creds) {
-    res.status(503).json({ error: "YouTube OAuth not configured. Add credentials in /connections." });
-    return;
-  }
-  const clientId = creds.clientId;
+router.get("/auth/youtube/connect", oauthFlowRoute("youtube", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "youtube");
   const pkce = createPkcePair();
-  const state = await createOauthState("youtube", nonceCtx.userId, nonceCtx.workspaceId, {
-    codeVerifier: pkce.verifier,
-  });
-  const redirectUri = getCallbackUrl("youtube");
+  const state = await createOauthState("youtube", userId, workspaceId, { codeVerifier: pkce.verifier });
   const scopes = [
     "https://www.googleapis.com/auth/youtube.readonly",
     "https://www.googleapis.com/auth/yt-analytics.readonly",
@@ -155,8 +246,8 @@ router.get("/auth/youtube/connect", async (req, res) => {
   ];
 
   const url = "https://accounts.google.com/o/oauth2/v2/auth"
-    + "?client_id=" + encodeURIComponent(clientId)
-    + "&redirect_uri=" + encodeURIComponent(redirectUri)
+    + "?client_id=" + encodeURIComponent(creds.clientId)
+    + "&redirect_uri=" + encodeURIComponent(getCallbackUrl("youtube"))
     + "&response_type=code"
     + "&scope=" + encodeURIComponent(scopes.join(" "))
     + "&state=" + encodeURIComponent(state)
@@ -166,66 +257,27 @@ router.get("/auth/youtube/connect", async (req, res) => {
     + "&prompt=consent";
 
   res.redirect(url);
-});
+}));
 
-router.get("/auth/youtube/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/youtube/callback", oauthFlowRoute("youtube", async (req, res) => {
+  const { code, creds, codeVerifier, workspaceId } = await beginCallback(req, "youtube", { pkce: true });
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "youtube", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "youtube") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "youtube", "Invalid or expired state. Please try again.");
-    return;
-  }
-  const codeVerifier = stateResult.codeVerifier;
-  if (!codeVerifier) {
-    redirectToFrontend(res as never, "error", "youtube", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "youtube", stateResult.userId, stateResult.workspaceId))) return;
-
-  const ytCreds = await getCreds("youtube");
-  const clientId = ytCreds?.clientId;
-  const clientSecret = ytCreds?.clientSecret;
-  if (!clientId || !clientSecret) {
-    redirectToFrontend(res as never, "error", "youtube", "OAuth credentials not configured.");
-    return;
-  }
-
-  let accessToken: string;
-  let refreshToken: string | undefined;
-  let expiresIn: number | undefined;
-  let grantedScope: string | undefined;
-
-  try {
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: getCallbackUrl("youtube"),
-        grant_type: "authorization_code",
-        code_verifier: codeVerifier,
-      }),
-    });
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "youtube", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    accessToken = tokenData.access_token as string;
-    refreshToken = tokenData.refresh_token as string | undefined;
-    expiresIn = tokenData.expires_in as number | undefined;
-    grantedScope = tokenData.scope as string | undefined;
-  } catch {
-    redirectToFrontend(res as never, "error", "youtube", "Network error during token exchange.");
-    return;
-  }
+  const tokenData = await readTokenResponse(await exchange("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      redirect_uri: getCallbackUrl("youtube"),
+      grant_type: "authorization_code",
+      code_verifier: codeVerifier,
+    }),
+  }));
+  const accessToken = tokenData.access_token;
+  const refreshToken = tokenData.refresh_token as string | undefined;
+  const expiresIn = tokenData.expires_in as number | undefined;
+  const grantedScope = tokenData.scope as string | undefined;
 
   let accountName = "YouTube Account";
   try {
@@ -242,102 +294,50 @@ router.get("/auth/youtube/callback", async (req, res) => {
     // use default name
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(accessToken);
-    const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  // upsertToken also resets status=active, statusReason=null, refreshFailures=0.
+  await upsertToken(workspaceId, {
+    platform: "youtube",
+    accountName,
+    accessToken: safeEncrypt(accessToken),
+    refreshToken: refreshToken ? safeEncrypt(refreshToken) : null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: grantedScope ?? null,
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "youtube",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: encryptedRefresh,
-      expiresAt,
-      connected: true,
-      scope: grantedScope ?? null,
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "youtube" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "youtube", "Failed to save token.");
-    return;
-  }
-
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "youtube");
-});
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "youtube");
+}));
 
 // ─── INSTAGRAM ──────────────────────────────────────────────────────────────
 
-router.get("/auth/instagram/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("instagram");
-  if (!creds) {
-    res.status(503).json({ error: "Instagram OAuth not configured. Add credentials in /connections." });
-    return;
-  }
-  const clientId = creds.clientId;
-  const state = await createOauthState("instagram", nonceCtx.userId, nonceCtx.workspaceId);
+router.get("/auth/instagram/connect", oauthFlowRoute("instagram", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "instagram");
+  const state = await createOauthState("instagram", userId, workspaceId);
   const params = new URLSearchParams({
-    client_id: clientId,
+    client_id: creds.clientId,
     redirect_uri: getCallbackUrl("instagram"),
     response_type: "code",
     scope: "user_profile,user_media",
     state,
   });
   res.redirect(`https://api.instagram.com/oauth/authorize?${params}`);
-});
+}));
 
-router.get("/auth/instagram/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/instagram/callback", oauthFlowRoute("instagram", async (req, res) => {
+  const { code, creds, workspaceId } = await beginCallback(req, "instagram");
+  const { clientId, clientSecret } = creds;
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "instagram", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "instagram") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "instagram", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "instagram", stateResult.userId, stateResult.workspaceId))) return;
-
-  const igCreds = await getCreds("instagram");
-  const clientId = igCreds?.clientId;
-  const clientSecret = igCreds?.clientSecret;
-  if (!clientId || !clientSecret) {
-    redirectToFrontend(res as never, "error", "instagram", "OAuth credentials not configured.");
-    return;
-  }
-
-  let shortLivedToken: string;
-  try {
-    const body = new FormData();
-    body.append("client_id", clientId);
-    body.append("client_secret", clientSecret);
-    body.append("grant_type", "authorization_code");
-    body.append("redirect_uri", getCallbackUrl("instagram"));
-    body.append("code", code);
-
-    const tokenRes = await fetch("https://api.instagram.com/oauth/access_token", {
-      method: "POST",
-      body,
-    });
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "instagram", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    shortLivedToken = tokenData.access_token as string;
-  } catch {
-    redirectToFrontend(res as never, "error", "instagram", "Network error during token exchange.");
-    return;
-  }
+  const body = new FormData();
+  body.append("client_id", clientId);
+  body.append("client_secret", clientSecret);
+  body.append("grant_type", "authorization_code");
+  body.append("redirect_uri", getCallbackUrl("instagram"));
+  body.append("code", code);
+  const tokenData = await readTokenResponse(
+    await exchange("https://api.instagram.com/oauth/access_token", { method: "POST", body }),
+  );
+  const shortLivedToken = tokenData.access_token;
 
   let accessToken = shortLivedToken;
   let expiresIn: number | undefined;
@@ -367,101 +367,50 @@ router.get("/auth/instagram/callback", async (req, res) => {
     // use default
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(accessToken);
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  await upsertToken(workspaceId, {
+    platform: "instagram",
+    accountName,
+    accessToken: safeEncrypt(accessToken),
+    refreshToken: null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: "user_profile,user_media",
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "instagram",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: null,
-      expiresAt,
-      connected: true,
-      scope: "user_profile,user_media",
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "instagram" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "instagram", "Failed to save token.");
-    return;
-  }
-
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "instagram");
-});
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "instagram");
+}));
 
 // ─── FACEBOOK ───────────────────────────────────────────────────────────────
 
-router.get("/auth/facebook/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("facebook");
-  if (!creds) {
-    res.status(503).json({ error: "Facebook OAuth not configured. Add credentials in /connections." });
-    return;
-  }
-  const clientId = creds.clientId;
-  const state = await createOauthState("facebook", nonceCtx.userId, nonceCtx.workspaceId);
+router.get("/auth/facebook/connect", oauthFlowRoute("facebook", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "facebook");
+  const state = await createOauthState("facebook", userId, workspaceId);
   const params = new URLSearchParams({
-    client_id: clientId,
+    client_id: creds.clientId,
     redirect_uri: getCallbackUrl("facebook"),
     response_type: "code",
     scope: "public_profile,pages_show_list,pages_read_engagement",
     state,
   });
   res.redirect(`https://www.facebook.com/v18.0/dialog/oauth?${params}`);
-});
+}));
 
-router.get("/auth/facebook/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/facebook/callback", oauthFlowRoute("facebook", async (req, res) => {
+  const { code, creds, workspaceId } = await beginCallback(req, "facebook");
+  const { clientId, clientSecret } = creds;
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "facebook", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "facebook") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "facebook", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "facebook", stateResult.userId, stateResult.workspaceId))) return;
-
-  const fbCreds = await getCreds("facebook");
-  const clientId = fbCreds?.clientId;
-  const clientSecret = fbCreds?.clientSecret;
-  if (!clientId || !clientSecret) {
-    redirectToFrontend(res as never, "error", "facebook", "OAuth credentials not configured.");
-    return;
-  }
-
-  let accessToken: string;
-  let expiresIn: number | undefined;
-  try {
-    const params = new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: getCallbackUrl("facebook"),
-      code,
-    });
-    const tokenRes = await fetch(
-      `https://graph.facebook.com/v18.0/oauth/access_token?${params}`
-    );
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "facebook", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    accessToken = tokenData.access_token as string;
-    expiresIn = tokenData.expires_in as number | undefined;
-  } catch {
-    redirectToFrontend(res as never, "error", "facebook", "Network error during token exchange.");
-    return;
-  }
+  const params = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    redirect_uri: getCallbackUrl("facebook"),
+    code,
+  });
+  const tokenData = await readTokenResponse(
+    await exchange(`https://graph.facebook.com/v18.0/oauth/access_token?${params}`),
+  );
+  const accessToken = tokenData.access_token;
+  let expiresIn = tokenData.expires_in as number | undefined;
 
   let longLivedToken = accessToken;
   try {
@@ -494,114 +443,57 @@ router.get("/auth/facebook/callback", async (req, res) => {
     // use default
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(longLivedToken);
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  await upsertToken(workspaceId, {
+    platform: "facebook",
+    accountName,
+    accessToken: safeEncrypt(longLivedToken),
+    refreshToken: null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: "public_profile,pages_show_list,pages_read_engagement",
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "facebook",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: null,
-      expiresAt,
-      connected: true,
-      scope: "public_profile,pages_show_list,pages_read_engagement",
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "facebook" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "facebook", "Failed to save token.");
-    return;
-  }
-
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "facebook");
-});
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "facebook");
+}));
 
 // ─── TIKTOK ─────────────────────────────────────────────────────────────────
 
-router.get("/auth/tiktok/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("tiktok");
-  if (!creds) {
-    res.status(503).json({ error: "TikTok OAuth not configured. Add credentials in /connections." });
-    return;
-  }
-  const clientKey = creds.clientId;
-  const state = await createOauthState("tiktok", nonceCtx.userId, nonceCtx.workspaceId);
-  const csrfState = state;
-  const redirectUri = getCallbackUrl("tiktok");
+router.get("/auth/tiktok/connect", oauthFlowRoute("tiktok", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "tiktok");
+  const state = await createOauthState("tiktok", userId, workspaceId);
   const scopes = ["user.info.basic", "video.list"];
 
   const url = "https://www.tiktok.com/v2/auth/authorize/"
-    + "?client_key=" + encodeURIComponent(clientKey)
-    + "&redirect_uri=" + encodeURIComponent(redirectUri)
+    + "?client_key=" + encodeURIComponent(creds.clientId)
+    + "&redirect_uri=" + encodeURIComponent(getCallbackUrl("tiktok"))
     + "&response_type=code"
     + "&scope=" + encodeURIComponent(scopes.join(","))
-    + "&state=" + encodeURIComponent(csrfState);
+    + "&state=" + encodeURIComponent(state);
 
   res.redirect(url);
-});
+}));
 
-router.get("/auth/tiktok/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/tiktok/callback", oauthFlowRoute("tiktok", async (req, res) => {
+  const { code, creds, workspaceId } = await beginCallback(req, "tiktok");
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "tiktok", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "tiktok") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "tiktok", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "tiktok", stateResult.userId, stateResult.workspaceId))) return;
-
-  const ttCreds = await getCreds("tiktok");
-  const clientKey = ttCreds?.clientId;
-  const clientSecret = ttCreds?.clientSecret;
-  if (!clientKey || !clientSecret) {
-    redirectToFrontend(res as never, "error", "tiktok", "OAuth credentials not configured.");
-    return;
-  }
-
-  let accessToken: string;
-  let refreshToken: string | undefined;
-  let expiresIn: number | undefined;
-  let grantedScope = "user.info.basic,video.list";
-
-  try {
-    const tokenRes = await fetch("https://open.tiktokapis.com/v2/oauth/token/", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_key: clientKey,
-        client_secret: clientSecret,
-        code,
-        grant_type: "authorization_code",
-        redirect_uri: getCallbackUrl("tiktok"),
-      }),
-    });
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "tiktok", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    accessToken = tokenData.access_token as string;
-    refreshToken = tokenData.refresh_token as string | undefined;
-    expiresIn = tokenData.expires_in as number | undefined;
-    if (typeof tokenData.scope === "string" && tokenData.scope.length > 0) {
-      grantedScope = tokenData.scope;
-    }
-  } catch {
-    redirectToFrontend(res as never, "error", "tiktok", "Network error during token exchange.");
-    return;
-  }
+  const tokenData = await readTokenResponse(await exchange("https://open.tiktokapis.com/v2/oauth/token/", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_key: creds.clientId,
+      client_secret: creds.clientSecret,
+      code,
+      grant_type: "authorization_code",
+      redirect_uri: getCallbackUrl("tiktok"),
+    }),
+  }));
+  const accessToken = tokenData.access_token;
+  const refreshToken = tokenData.refresh_token as string | undefined;
+  const expiresIn = tokenData.expires_in as number | undefined;
+  const grantedScope = typeof tokenData.scope === "string" && tokenData.scope.length > 0
+    ? tokenData.scope
+    : "user.info.basic,video.list";
 
   let accountName = "TikTok Account";
   try {
@@ -616,56 +508,31 @@ router.get("/auth/tiktok/callback", async (req, res) => {
     // use default
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(accessToken);
-    const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  await upsertToken(workspaceId, {
+    platform: "tiktok",
+    accountName,
+    accessToken: safeEncrypt(accessToken),
+    refreshToken: refreshToken ? safeEncrypt(refreshToken) : null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: grantedScope,
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "tiktok",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: encryptedRefresh,
-      expiresAt,
-      connected: true,
-      scope: grantedScope,
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "tiktok" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "tiktok", "Failed to save token.");
-    return;
-  }
-
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "tiktok");
-});
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "tiktok");
+}));
 
 // ─── TWITTER (X) ────────────────────────────────────────────────────────────
 
-router.get("/auth/twitter/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("twitter");
-  if (!creds) {
-    res.status(503).json({ error: "Twitter/X OAuth not configured. Add credentials in /connections." });
-    return;
-  }
-  const clientId = creds.clientId;
+router.get("/auth/twitter/connect", oauthFlowRoute("twitter", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "twitter");
   const pkce = createPkcePair();
-  const state = await createOauthState("twitter", nonceCtx.userId, nonceCtx.workspaceId, {
-    codeVerifier: pkce.verifier,
-  });
-  const redirectUri = getCallbackUrl("twitter");
+  const state = await createOauthState("twitter", userId, workspaceId, { codeVerifier: pkce.verifier });
   const scopes = ["tweet.read", "users.read", "offline.access"];
 
   const url = "https://twitter.com/i/oauth2/authorize"
-    + "?client_id=" + encodeURIComponent(clientId)
-    + "&redirect_uri=" + encodeURIComponent(redirectUri)
+    + "?client_id=" + encodeURIComponent(creds.clientId)
+    + "&redirect_uri=" + encodeURIComponent(getCallbackUrl("twitter"))
     + "&response_type=code"
     + "&scope=" + encodeURIComponent(scopes.join(" "))
     + "&state=" + encodeURIComponent(state)
@@ -673,71 +540,33 @@ router.get("/auth/twitter/connect", async (req, res) => {
     + "&code_challenge_method=S256";
 
   res.redirect(url);
-});
+}));
 
-router.get("/auth/twitter/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/twitter/callback", oauthFlowRoute("twitter", async (req, res) => {
+  const { code, creds, codeVerifier, workspaceId } = await beginCallback(req, "twitter", { pkce: true });
+  const { clientId, clientSecret } = creds;
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "twitter", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "twitter") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "twitter", "Invalid or expired state. Please try again.");
-    return;
-  }
-  const codeVerifier = stateResult.codeVerifier;
-  if (!codeVerifier) {
-    redirectToFrontend(res as never, "error", "twitter", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "twitter", stateResult.userId, stateResult.workspaceId))) return;
-
-  const twCreds = await getCreds("twitter");
-  const clientId = twCreds?.clientId;
-  const clientSecret = twCreds?.clientSecret;
-  if (!clientId || !clientSecret) {
-    redirectToFrontend(res as never, "error", "twitter", "OAuth credentials not configured.");
-    return;
-  }
-
-  let accessToken: string;
-  let refreshToken: string | undefined;
-  let expiresIn: number | undefined;
-  let grantedScope = "tweet.read,users.read,offline.access";
-
-  try {
-    const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
-    const tokenRes = await fetch("https://api.twitter.com/2/oauth2/token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: `Basic ${basicAuth}`,
-      },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        redirect_uri: getCallbackUrl("twitter"),
-        grant_type: "authorization_code",
-        code_verifier: codeVerifier,
-      }),
-    });
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "twitter", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    accessToken = tokenData.access_token as string;
-    refreshToken = tokenData.refresh_token as string | undefined;
-    expiresIn = tokenData.expires_in as number | undefined;
-    if (typeof tokenData.scope === "string" && tokenData.scope.length > 0) {
-      grantedScope = (tokenData.scope as string).split(/\s+/).join(",");
-    }
-  } catch {
-    redirectToFrontend(res as never, "error", "twitter", "Network error during token exchange.");
-    return;
-  }
+  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+  const tokenData = await readTokenResponse(await exchange("https://api.twitter.com/2/oauth2/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: `Basic ${basicAuth}`,
+    },
+    body: new URLSearchParams({
+      code,
+      client_id: clientId,
+      redirect_uri: getCallbackUrl("twitter"),
+      grant_type: "authorization_code",
+      code_verifier: codeVerifier,
+    }),
+  }));
+  const accessToken = tokenData.access_token;
+  const refreshToken = tokenData.refresh_token as string | undefined;
+  const expiresIn = tokenData.expires_in as number | undefined;
+  const grantedScope = typeof tokenData.scope === "string" && tokenData.scope.length > 0
+    ? tokenData.scope.split(/\s+/).join(",")
+    : "tweet.read,users.read,offline.access";
 
   let accountName = "Twitter Account";
   try {
@@ -752,50 +581,26 @@ router.get("/auth/twitter/callback", async (req, res) => {
     // use default
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(accessToken);
-    const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  await upsertToken(workspaceId, {
+    platform: "twitter",
+    accountName,
+    accessToken: safeEncrypt(accessToken),
+    refreshToken: refreshToken ? safeEncrypt(refreshToken) : null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: grantedScope,
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "twitter",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: encryptedRefresh,
-      expiresAt,
-      connected: true,
-      scope: grantedScope,
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "twitter" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "twitter", "Failed to save token.");
-    return;
-  }
-
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "twitter");
-});
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "twitter");
+}));
 
 // ─── GOOGLE ANALYTICS 4 ─────────────────────────────────────────────────────
 
-router.get("/auth/ga4/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("ga4");
-  if (!creds) {
-    res.status(503).json({ error: "GA4 OAuth not configured. Add credentials in /connections." });
-    return;
-  }
+router.get("/auth/ga4/connect", oauthFlowRoute("ga4", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "ga4");
   const pkce = createPkcePair();
-  const state = await createOauthState("ga4", nonceCtx.userId, nonceCtx.workspaceId, {
-    codeVerifier: pkce.verifier,
-  });
-  const redirectUri = getCallbackUrl("ga4");
+  const state = await createOauthState("ga4", userId, workspaceId, { codeVerifier: pkce.verifier });
   const scopes = [
     "https://www.googleapis.com/auth/analytics.readonly",
     "https://www.googleapis.com/auth/userinfo.profile",
@@ -803,7 +608,7 @@ router.get("/auth/ga4/connect", async (req, res) => {
 
   const url = "https://accounts.google.com/o/oauth2/v2/auth"
     + "?client_id=" + encodeURIComponent(creds.clientId)
-    + "&redirect_uri=" + encodeURIComponent(redirectUri)
+    + "&redirect_uri=" + encodeURIComponent(getCallbackUrl("ga4"))
     + "&response_type=code"
     + "&scope=" + encodeURIComponent(scopes.join(" "))
     + "&state=" + encodeURIComponent(state)
@@ -813,64 +618,27 @@ router.get("/auth/ga4/connect", async (req, res) => {
     + "&prompt=consent";
 
   res.redirect(url);
-});
+}));
 
-router.get("/auth/ga4/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/ga4/callback", oauthFlowRoute("ga4", async (req, res) => {
+  const { code, creds, codeVerifier, workspaceId } = await beginCallback(req, "ga4", { pkce: true });
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "ga4", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "ga4") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "ga4", "Invalid or expired state. Please try again.");
-    return;
-  }
-  const codeVerifier = stateResult.codeVerifier;
-  if (!codeVerifier) {
-    redirectToFrontend(res as never, "error", "ga4", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "ga4", stateResult.userId, stateResult.workspaceId))) return;
-
-  const creds = await getCreds("ga4");
-  if (!creds) {
-    redirectToFrontend(res as never, "error", "ga4", "OAuth credentials not configured.");
-    return;
-  }
-
-  let accessToken: string;
-  let refreshToken: string | undefined;
-  let expiresIn: number | undefined;
-  let grantedScope: string | undefined;
-
-  try {
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        code,
-        client_id: creds.clientId,
-        client_secret: creds.clientSecret,
-        redirect_uri: getCallbackUrl("ga4"),
-        grant_type: "authorization_code",
-        code_verifier: codeVerifier,
-      }),
-    });
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "ga4", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    accessToken = tokenData.access_token as string;
-    refreshToken = tokenData.refresh_token as string | undefined;
-    expiresIn = tokenData.expires_in as number | undefined;
-    grantedScope = tokenData.scope as string | undefined;
-  } catch {
-    redirectToFrontend(res as never, "error", "ga4", "Network error during token exchange.");
-    return;
-  }
+  const tokenData = await readTokenResponse(await exchange("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      redirect_uri: getCallbackUrl("ga4"),
+      grant_type: "authorization_code",
+      code_verifier: codeVerifier,
+    }),
+  }));
+  const accessToken = tokenData.access_token;
+  const refreshToken = tokenData.refresh_token as string | undefined;
+  const expiresIn = tokenData.expires_in as number | undefined;
+  const grantedScope = tokenData.scope as string | undefined;
 
   let accountName = "Google Analytics 4";
   try {
@@ -888,46 +656,26 @@ router.get("/auth/ga4/callback", async (req, res) => {
     // use default
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(accessToken);
-    const encryptedRefresh = refreshToken ? safeEncrypt(refreshToken) : null;
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  // upsertToken also resets status=active, statusReason=null, refreshFailures=0.
+  await upsertToken(workspaceId, {
+    platform: "ga4",
+    accountName,
+    accessToken: safeEncrypt(accessToken),
+    refreshToken: refreshToken ? safeEncrypt(refreshToken) : null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: grantedScope ?? null,
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "ga4",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: encryptedRefresh,
-      expiresAt,
-      connected: true,
-      scope: grantedScope ?? null,
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "ga4" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "ga4", "Failed to save token.");
-    return;
-  }
-
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "ga4");
-});
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "ga4");
+}));
 
 // ─── THREADS ────────────────────────────────────────────────────────────────
 
-router.get("/auth/threads/connect", async (req, res) => {
-  const nonce = typeof req.query["nonce"] === "string" ? req.query["nonce"] : null;
-  const nonceCtx = nonce ? await consumeConnectNonce(nonce) : null;
-  if (!nonceCtx) {
-    res.status(401).json({ error: "unauthorized", message: "A valid connect nonce is required." });
-    return;
-  }
-
-  const creds = await getCreds("threads");
-  if (!creds) {
-    res.status(503).json({ error: "Threads OAuth not configured. Add credentials in /connections." });
-    return;
-  }
-  const state = await createOauthState("threads", nonceCtx.userId, nonceCtx.workspaceId);
+router.get("/auth/threads/connect", oauthFlowRoute("threads", async (req, res) => {
+  const { userId, workspaceId, creds } = await beginConnect(req, "threads");
+  const state = await createOauthState("threads", userId, workspaceId);
   const params = new URLSearchParams({
     client_id: creds.clientId,
     redirect_uri: getCallbackUrl("threads"),
@@ -936,53 +684,24 @@ router.get("/auth/threads/connect", async (req, res) => {
     state,
   });
   res.redirect(`https://threads.net/oauth/authorize?${params}`);
-});
+}));
 
-router.get("/auth/threads/callback", async (req, res) => {
-  const { code, state, error } = req.query as Record<string, string>;
+router.get("/auth/threads/callback", oauthFlowRoute("threads", async (req, res) => {
+  const { code, creds, workspaceId } = await beginCallback(req, "threads");
 
-  if (error || !code) {
-    redirectToFrontend(res as never, "error", "threads", "Authorization denied by user.");
-    return;
-  }
-  const stateResult = state ? await consumeOauthState(state, "threads") : null;
-  if (!stateResult) {
-    redirectToFrontend(res as never, "error", "threads", "Invalid or expired state. Please try again.");
-    return;
-  }
-  if (!(await assertCanConnect(req, res as never, "threads", stateResult.userId, stateResult.workspaceId))) return;
-
-  const creds = await getCreds("threads");
-  if (!creds) {
-    redirectToFrontend(res as never, "error", "threads", "OAuth credentials not configured.");
-    return;
-  }
-
-  let accessToken: string;
-  let expiresIn: number | undefined;
-  try {
-    const tokenRes = await fetch("https://graph.threads.net/oauth/access_token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: creds.clientId,
-        client_secret: creds.clientSecret,
-        grant_type: "authorization_code",
-        redirect_uri: getCallbackUrl("threads"),
-        code,
-      }),
-    });
-    if (!tokenRes.ok) {
-      redirectToFrontend(res as never, "error", "threads", "Failed to exchange code for token.");
-      return;
-    }
-    const tokenData = await tokenRes.json() as Record<string, unknown>;
-    accessToken = tokenData.access_token as string;
-    expiresIn = tokenData.expires_in as number | undefined;
-  } catch {
-    redirectToFrontend(res as never, "error", "threads", "Network error during token exchange.");
-    return;
-  }
+  const tokenData = await readTokenResponse(await exchange("https://graph.threads.net/oauth/access_token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: creds.clientId,
+      client_secret: creds.clientSecret,
+      grant_type: "authorization_code",
+      redirect_uri: getCallbackUrl("threads"),
+      code,
+    }),
+  }));
+  let accessToken = tokenData.access_token;
+  let expiresIn = tokenData.expires_in as number | undefined;
 
   // Try to exchange for long-lived token (60 days)
   try {
@@ -1011,27 +730,31 @@ router.get("/auth/threads/callback", async (req, res) => {
     // use default
   }
 
-  try {
-    const encryptedAccess = safeEncrypt(accessToken);
-    const expiresAt = expiresIn ? new Date(Date.now() + expiresIn * 1000) : null;
+  await upsertToken(workspaceId, {
+    platform: "threads",
+    accountName,
+    accessToken: safeEncrypt(accessToken),
+    refreshToken: null,
+    expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : null,
+    connected: true,
+    scope: "threads_basic,threads_manage_insights",
+  });
 
-    await upsertToken(stateResult.workspaceId, {
-      platform: "threads",
-      accountName,
-      accessToken: encryptedAccess,
-      refreshToken: null,
-      expiresAt,
-      connected: true,
-      scope: "threads_basic,threads_manage_insights",
-    });
-  } catch (err) {
-    req.log.error({ err, platform: "threads" }, "Failed to save OAuth token");
-    redirectToFrontend(res as never, "error", "threads", "Failed to save token.");
-    return;
-  }
+  await invalidateWorkspaceCache(workspaceId);
+  redirectToFrontend(res, "success", "threads");
+}));
 
-  await invalidateWorkspaceCache(stateResult.workspaceId);
-  redirectToFrontend(res as never, "success", "threads");
-});
+// ─── UNKNOWN PLATFORM ───────────────────────────────────────────────────────
+
+/** A connect/callback for a platform without an OAuth flow is still a navigation: redirect, never JSON. */
+const unknownPlatformFlow = (req: RouteRequest, res: RouteResponse) => {
+  const raw = req.params["platform"];
+  const platform = typeof raw === "string" && (OAUTH_PLATFORMS as readonly string[]).includes(raw) ? raw : null;
+  return oauthFlowRoute(platform, async () => {
+    throw new OAuthFlowError("provider_error");
+  })(req, res);
+};
+router.get("/auth/:platform/connect", unknownPlatformFlow);
+router.get("/auth/:platform/callback", unknownPlatformFlow);
 
 export default router;

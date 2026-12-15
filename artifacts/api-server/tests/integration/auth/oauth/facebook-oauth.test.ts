@@ -28,11 +28,12 @@ beforeAll(async () => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("Facebook OAuth init endpoint", () => {
-  it("returns 503 when FACEBOOK_CLIENT_ID is not configured", async () => {
+  it("redirects with reason=not_configured when FACEBOOK_CLIENT_ID is not configured", async () => {
     delete process.env["FACEBOOK_CLIENT_ID"];
     delete process.env["FACEBOOK_CLIENT_SECRET"];
     const res = await request(app).get(`/api/auth/facebook/connect?nonce=${await connectNonce(app)}`).redirects(0);
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers["location"] as string).searchParams.get("reason")).toBe("not_configured");
   });
 
   it("redirects to Facebook OAuth dialog when configured", async () => {
