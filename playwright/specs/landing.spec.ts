@@ -192,9 +192,18 @@ async function scrollThrough(page: Page) {
 /** Rola para baixo com a roda, esperando cada passo mover a página (sem pausas fixas). */
 async function wheelDown(page: Page, steps = 6, dy = 400) {
   for (let i = 0; i < steps; i++) {
+    const atBottom = () =>
+      Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1;
+    if (await page.evaluate(atBottom)) break;
     const before = await page.evaluate(() => window.scrollY);
     await page.mouse.wheel(0, dy);
-    await page.waitForFunction((b) => window.scrollY > b, before);
+    // Sucesso se a página moveu OU já chegou ao fim (onde scrollY não cresce mais).
+    await page.waitForFunction(
+      (b) =>
+        window.scrollY > b ||
+        Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1,
+      before,
+    );
   }
 }
 
