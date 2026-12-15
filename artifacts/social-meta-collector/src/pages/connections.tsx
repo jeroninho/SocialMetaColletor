@@ -383,7 +383,7 @@ function ConnectableCard({ def, status, siblingConnected, isAppAdmin, onOpenConf
               disabled={busy === "disconnect"}
               data-testid={`button-disconnect-${def.key}`}
             >
-              {busy === "disconnect" ? <Loader2 className="w-4 h-4 animate-spin" /> : "Desconectar"}
+              {busy === "disconnect" ? <Loader2 className="w-4 h-4 animate-spin" aria-label="Desconectando" /> : "Desconectar"}
             </Button>
           )}
         </div>

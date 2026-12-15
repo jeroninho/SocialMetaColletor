@@ -7,7 +7,7 @@ import { Users, Eye, Heart, MessageCircle, Repeat, TrendingUp, Bookmark } from "
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { ConnectPlatform } from "@/components/connect-platform";
+import { ConnectPlatform, NeedsReconnect } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 
 function fmt(n?: number | null) {
@@ -23,6 +23,7 @@ function TwitterContent() {
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [notConnected, setNotConnected] = useState(false);
+  const [reconnect, setReconnect] = useState<{ reason?: string } | null>(null);
 
   useEffect(() => {
     const base = getApiUrl();
@@ -34,6 +35,11 @@ function TwitterContent() {
         if (r.status === 404) {
           const body = await r.json().catch(() => null);
           if (body?.error === "not_connected") setNotConnected(true);
+        }
+        // A stale status cache can still say "active": the data route answers 409.
+        if (r.status === 409) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "needs_reconnect") setReconnect({ reason: body.reason });
         }
         return null;
       }),
@@ -48,6 +54,7 @@ function TwitterContent() {
   }, []);
 
   if (notConnected) return <ConnectPlatform platform="twitter" />;
+  if (reconnect) return <NeedsReconnect platform="twitter" reason={reconnect.reason} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

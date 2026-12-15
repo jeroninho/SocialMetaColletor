@@ -7,7 +7,7 @@ import { Users, Eye, Heart, MessageCircle, Share2, TrendingUp, Play } from "luci
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { ConnectPlatform } from "@/components/connect-platform";
+import { ConnectPlatform, NeedsReconnect } from "@/components/connect-platform";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 
 function fmt(n?: number | null) {
@@ -23,6 +23,7 @@ function TikTokContent() {
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [notConnected, setNotConnected] = useState(false);
+  const [reconnect, setReconnect] = useState<{ reason?: string } | null>(null);
 
   useEffect(() => {
     const base = getApiUrl();
@@ -34,6 +35,11 @@ function TikTokContent() {
         if (r.status === 404) {
           const body = await r.json().catch(() => null);
           if (body?.error === "not_connected") setNotConnected(true);
+        }
+        // A stale status cache can still say "active": the data route answers 409.
+        if (r.status === 409) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "needs_reconnect") setReconnect({ reason: body.reason });
         }
         return null;
       }),
@@ -48,6 +54,7 @@ function TikTokContent() {
   }, []);
 
   if (notConnected) return <ConnectPlatform platform="tiktok" />;
+  if (reconnect) return <NeedsReconnect platform="tiktok" reason={reconnect.reason} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">

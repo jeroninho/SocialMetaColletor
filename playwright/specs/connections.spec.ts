@@ -268,4 +268,34 @@ test.describe("Connections page UI", () => {
     await expect(page.getByText("O Google encerrou o acesso desta conta.", { exact: false })).toBeVisible();
     await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
   });
+
+  for (const platform of ["tiktok", "twitter"] as const) {
+    test(`/${platform}: stale active status + 409 needs_reconnect shows Reconectar, not empty tiles`, async ({ page, registerAndLogin }) => {
+      await registerAndLogin(page);
+      await page.route(STATUS_RE, (route) =>
+        route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify(
+            buildStatus({
+              [platform]: {
+                connected: true, accountName: "conta", configured: true, status: "active", statusReason: null,
+                needsReconnect: false, missingScopes: [],
+              },
+            }),
+          ),
+        }),
+      );
+      await page.route(new RegExp(`/api/${platform}/`), (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "needs_reconnect", platform, reason: "expired" }),
+        }),
+      );
+      await page.goto(`/${platform}`, { waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId(`button-reconnect-${platform}`)).toHaveText(/Reconectar/, { timeout: 10_000 });
+      await expect(page.getByTestId(`needs-reconnect-message-${platform}`)).toContainText(/expirou/);
+      await expect(page.getByText("—")).toHaveCount(0);
+    });
+  }
 });
