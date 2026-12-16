@@ -54,11 +54,15 @@ describe("YouTubeProvider scope helpers", () => {
       await expect(provider.getRecentEngagement(token)).rejects.toThrow(/HTTP 500/);
     });
 
-    it("returns an empty engagement set when the upstream search has no items", async () => {
+    it("returns an empty engagement set when the uploads playlist has no items", async () => {
       const installed = installFetchMock({
         routes: [
           {
-            match: (url) => url.includes("/search"),
+            match: (url) => url.includes("youtube/v3/channels"),
+            respond: () => ({ body: { items: [{ id: "UC1", contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] } }),
+          },
+          {
+            match: (url) => url.includes("youtube/v3/playlistItems"),
             respond: () => ({ body: { items: [] } }),
           },
         ],
@@ -70,6 +74,62 @@ describe("YouTubeProvider scope helpers", () => {
       expect(result.videos).toEqual([]);
       expect(result.totalEngagement).toBe(0);
       expect(result.averageEngagementRate).toBe(0);
+    });
+
+    it("returns an empty set when the channel has no uploads playlist or it does not exist yet (404)", async () => {
+      const installed = installFetchMock({
+        routes: [
+          {
+            match: (url) => url.includes("youtube/v3/channels"),
+            respond: () => ({ body: { items: [{ id: "UC1", contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] } }),
+          },
+          {
+            match: (url) => url.includes("youtube/v3/playlistItems"),
+            respond: () => ({ status: 404, body: { error: { code: 404, errors: [{ reason: "playlistNotFound" }] } } }),
+          },
+        ],
+      });
+      restore = installed.restore;
+
+      const result = await provider.getRecentEngagement(encryptToken("yt-token-3"));
+      expect(result.videos).toEqual([]);
+    });
+
+    it("lists recent videos via the uploads playlist (1-unit calls) and never calls search.list (100 units)", async () => {
+      const installed = installFetchMock({
+        routes: [
+          {
+            match: (url) => url.includes("youtube/v3/channels"),
+            respond: () => ({ body: { items: [{ id: "UC1", contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] } }),
+          },
+          {
+            match: (url) => url.includes("youtube/v3/playlistItems"),
+            respond: () => ({ body: { items: [{ contentDetails: { videoId: "v2" } }, { contentDetails: { videoId: "v1" } }] } }),
+          },
+          {
+            match: (url) => url.includes("youtube/v3/videos"),
+            respond: () => ({
+              body: {
+                items: [
+                  { id: "v2", snippet: { title: "B", publishedAt: "2025-01-02T00:00:00Z" }, statistics: { viewCount: "200", likeCount: "20", commentCount: "5" } },
+                  { id: "v1", snippet: { title: "A", publishedAt: "2025-01-01T00:00:00Z" }, statistics: { viewCount: "100", likeCount: "10", commentCount: "5" } },
+                ],
+              },
+            }),
+          },
+          { match: (url) => url.includes("youtube/v3/search"), respond: () => ({ status: 500, body: {} }) },
+        ],
+      });
+      restore = installed.restore;
+
+      const result = await provider.getRecentEngagement(encryptToken("yt-token-4"), 5);
+      expect(result.videos.map((v) => v.videoId)).toEqual(["v2", "v1"]);
+      expect(result.totalEngagement).toBe(40);
+      const urls = installed.calls.map((c) => c.url);
+      expect(urls.some((u) => u.includes("youtube/v3/search"))).toBe(false);
+      const playlistCall = urls.find((u) => u.includes("youtube/v3/playlistItems"))!;
+      expect(playlistCall).toContain("playlistId=UU1");
+      expect(playlistCall).toContain("maxResults=5");
     });
   });
 

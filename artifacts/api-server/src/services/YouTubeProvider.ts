@@ -1,4 +1,4 @@
-import { httpGet } from "../utils/http.js";
+import { httpGet, HttpError } from "../utils/http.js";
 import { decryptToken } from "../utils/crypto.js";
 
 export interface ChannelStats {
@@ -120,12 +120,36 @@ export class YouTubeProvider {
     }
     // Propagate real failures.
     const token = this.decrypt(encryptedToken);
-    const searchRes = await httpGet<{ items?: Array<{ id: { videoId: string } }> }>(`${this.apiBase}/search`, {
-      params: { part: "snippet", forMine: true, type: "video", maxResults, order: "date" },
+    // Uploads playlist (channels.list + playlistItems.list = 2 quota units)
+    // instead of search.list (100 units). The playlist lists newest first.
+    const channelRes = await httpGet<{ items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: string } } }> }>(`${this.apiBase}/channels`, {
+      params: { part: "contentDetails", mine: true },
       headers: { Authorization: `Bearer ${token}` },
       timeoutMs: 8000,
     });
-    const ids = searchRes.data.items?.map((i) => i.id.videoId).join(",");
+    const uploadsPlaylistId = channelRes.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+    if (!uploadsPlaylistId) {
+      return { videos: [], totalEngagement: 0, averageEngagementRate: 0 };
+    }
+    let playlistItems: Array<{ contentDetails?: { videoId?: string } }> = [];
+    try {
+      const playlistRes = await httpGet<{ items?: Array<{ contentDetails?: { videoId?: string } }> }>(`${this.apiBase}/playlistItems`, {
+        params: { part: "contentDetails", playlistId: uploadsPlaylistId, maxResults: Math.min(Math.max(maxResults, 1), 50) },
+        headers: { Authorization: `Bearer ${token}` },
+        timeoutMs: 8000,
+      });
+      playlistItems = playlistRes.data.items ?? [];
+    } catch (err) {
+      // A channel that never uploaded has no uploads playlist yet (404 playlistNotFound).
+      if (err instanceof HttpError && err.status === 404) {
+        return { videos: [], totalEngagement: 0, averageEngagementRate: 0 };
+      }
+      throw err;
+    }
+    const ids = playlistItems
+      .map((i) => i.contentDetails?.videoId)
+      .filter((id): id is string => Boolean(id))
+      .join(",");
     if (!ids) {
       return { videos: [], totalEngagement: 0, averageEngagementRate: 0 };
     }

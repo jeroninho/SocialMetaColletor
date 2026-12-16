@@ -70,7 +70,7 @@ describe("GET /api/dashboard/summary", () => {
             body: { items: [{ id: "UC", snippet: { title: "T", description: "", publishedAt: "2020-01-01T00:00:00Z" }, statistics: { subscriberCount: "700", viewCount: "9000", videoCount: "4" } }] },
           }),
         },
-        { match: (url) => url.includes("youtube/v3/search"), respond: () => ({ body: { items: [] } }) },
+        { match: (url) => url.includes("youtube/v3/playlistItems"), respond: () => ({ body: { items: [] } }) },
         { match: () => true, respond: () => ({ status: 500, body: {} }) },
       ],
     });

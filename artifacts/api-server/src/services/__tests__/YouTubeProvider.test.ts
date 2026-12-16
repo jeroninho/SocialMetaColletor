@@ -195,6 +195,7 @@ describe("YouTubeProvider", () => {
               viewCount: "50000",
               videoCount: "42",
             },
+            contentDetails: { relatedPlaylists: { uploads: "UU123" } },
           },
         ],
       };
@@ -250,12 +251,12 @@ describe("YouTubeProvider", () => {
             respond: () => ({ body: channelStatsResponse() }),
           },
           {
-            match: (url) => url.includes("youtube/v3/search"),
+            match: (url) => url.includes("youtube/v3/playlistItems"),
             respond: () => ({
               body: {
                 items: [
-                  { id: { videoId: "v1" } },
-                  { id: { videoId: "v2" } },
+                  { contentDetails: { videoId: "v1" } },
+                  { contentDetails: { videoId: "v2" } },
                 ],
               },
             }),
