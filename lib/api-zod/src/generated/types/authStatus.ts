@@ -11,4 +11,8 @@ export interface AuthStatus {
   youtube: PlatformAuthStatus;
   instagram: PlatformAuthStatus;
   facebook: PlatformAuthStatus;
+  tiktok: PlatformAuthStatus;
+  twitter: PlatformAuthStatus;
+  ga4: PlatformAuthStatus;
+  threads: PlatformAuthStatus;
 }

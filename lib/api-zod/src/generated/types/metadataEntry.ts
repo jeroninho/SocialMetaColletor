@@ -12,9 +12,19 @@ export interface MetadataEntry {
   contentType: string;
   contentId: string;
   title?: string;
-  views: number;
-  likes: number;
-  comments: number;
-  shares?: number;
+  /** @nullable */
+  views: number | null;
+  /** @nullable */
+  likes: number | null;
+  /** @nullable */
+  comments: number | null;
+  /** @nullable */
+  shares?: number | null;
+  /** @nullable */
+  impressions?: number | null;
+  /** @nullable */
+  reach?: number | null;
+  /** @nullable */
+  engagementRate?: number | null;
   collectedAt: Date;
 }

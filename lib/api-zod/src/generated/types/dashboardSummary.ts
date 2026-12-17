@@ -5,19 +5,21 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
-import type { NormalizedPlatformMetrics } from "./normalizedPlatformMetrics";
 import type { PlatformBreakdown } from "./platformBreakdown";
 
 export interface DashboardSummary {
   totalPlatforms: number;
   connectedPlatforms: number;
-  totalFollowers: number;
-  totalContent: number;
-  totalViews: number;
-  totalEngagements: number;
-  averageEngagementRate: number;
+  /** @nullable */
+  totalFollowers: number | null;
+  /** @nullable */
+  totalContent: number | null;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  totalEngagements: number | null;
+  /** @nullable */
+  averageEngagementRate: number | null;
   platformBreakdown: PlatformBreakdown[];
-  /** Unified normalized metrics across all platforms */
-  normalizedBreakdown?: NormalizedPlatformMetrics[];
   lastSyncAt?: Date;
 }

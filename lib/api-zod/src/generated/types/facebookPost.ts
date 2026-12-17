@@ -9,13 +9,9 @@
 export interface FacebookPost {
   id: string;
   message?: string;
-  story?: string;
   likeCount: number;
   commentCount: number;
   shareCount: number;
-  reach?: number;
-  impressions?: number;
-  postType?: string;
   createdTime?: Date;
   platform?: string;
 }

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asMember, connectNonce } from "../utils/auth-headers.js";
 import type { Express } from "express";
 
 vi.mock("@workspace/db", async () => {
@@ -13,6 +14,9 @@ vi.mock("@workspace/db", async () => {
     },
   };
 });
+
+// The mocked db has no oauth_flows table: use the in-memory flow store.
+vi.mock("../../src/services/oauthFlows.js", () => import("../../tests/utils/fake-oauth-flows.js"));
 
 let app: Express;
 
@@ -53,7 +57,7 @@ describe("E2E: OAuth provider readiness check across all platforms", () => {
   it("init endpoints return a 302 redirect with state for every configured provider", async () => {
     for (const platform of ["youtube", "instagram", "facebook"]) {
       const res = await request(app)
-        .get(`/api/auth/${platform}/connect`)
+        .get(`/api/auth/${platform}/connect?nonce=${await connectNonce(app)}`)
         .redirects(0);
       expect(res.status, `${platform} should redirect`).toBe(302);
       const location = (res.headers["location"] as string) ?? "";

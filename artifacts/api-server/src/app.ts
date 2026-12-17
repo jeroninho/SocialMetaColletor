@@ -3,6 +3,7 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { redactUrl } from "./lib/redact-url";
 
 const app: Express = express();
 
@@ -14,7 +15,7 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: redactUrl(req.url),
         };
       },
       res(res) {

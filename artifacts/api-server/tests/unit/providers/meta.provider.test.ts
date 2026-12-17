@@ -24,11 +24,12 @@ describe("MetaProvider scope helpers", () => {
   });
 
   describe("hasInstagramInsightsScope", () => {
-    it("accepts any of the IG insights or basic-display scopes", () => {
+    it("accepts only the Graph API (business) scopes; Basic Display is not analytics", () => {
       expect(provider.hasInstagramInsightsScope(INSTAGRAM_INSIGHTS_SCOPE)).toBe(true);
       expect(provider.hasInstagramInsightsScope("instagram_manage_insights")).toBe(true);
-      expect(provider.hasInstagramInsightsScope("user_profile")).toBe(true);
-      expect(provider.hasInstagramInsightsScope("user_media")).toBe(true);
+      expect(provider.hasInstagramInsightsScope("user_profile")).toBe(false);
+      expect(provider.hasInstagramInsightsScope("user_media")).toBe(false);
+      expect(provider.hasInstagramInsightsScope("user_profile,user_media")).toBe(false);
       expect(provider.hasInstagramInsightsScope("openid email")).toBe(false);
       expect(provider.hasInstagramInsightsScope(null)).toBe(false);
     });

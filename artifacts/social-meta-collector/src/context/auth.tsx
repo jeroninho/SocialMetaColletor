@@ -1,9 +1,12 @@
+import { useQueryClient } from "@tanstack/react-query";
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 
 export interface AuthUser {
   id: string;
   email: string;
   nome: string;
+  /** Global app role ("admin" | "user"), independent of workspace roles. */
+  role?: string;
 }
 
 interface AuthContextValue {
@@ -26,8 +29,16 @@ export function getToken(): string | null {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const clearSession = useCallback(() => {
+    localStorage.removeItem("smc_token");
+    localStorage.removeItem("smc_workspace");
+    queryClient.clear();
+    setUser(null);
+  }, [queryClient]);
 
   const fetchMe = useCallback(async () => {
     setLoading(true);
@@ -47,8 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const data = (await res.json()) as AuthUser;
         setUser(data);
       } else {
-        localStorage.removeItem("smc_token");
-        setUser(null);
+        clearSession();
       }
     } catch {
       // Network error: preserve token for retry, clear user to be safe
@@ -56,16 +66,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearSession]);
 
   useEffect(() => {
     void fetchMe();
   }, [fetchMe]);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem("smc_token");
-    setUser(null);
-  }, []);
+  const logout = clearSession;
 
   return (
     <AuthContext.Provider value={{ user, loading, logout, refetch: fetchMe }}>

@@ -4,10 +4,13 @@ import {
   getListRecentMetadataQueryKey,
   useGetEngagementTrends,
   getGetEngagementTrendsQueryKey,
+  getGetDashboardSummaryQueryKey,
   useSyncAllMetadata,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConnectPlatform, METRIC_PLATFORMS, useConnections } from "@/components/connect-platform";
+import { useWorkspace } from "@/context/workspace";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +44,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useTheme } from "@/context/theme";
 import { PLATFORM_COLORS, getTooltipStyle, getAxisStyle, getGridStyle } from "@/lib/chart-theme";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -83,9 +86,10 @@ function ChartTabBtn({
   );
 }
 
-export default function Reports() {
+function ReportsContent() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { can } = useWorkspace();
   const [chartTab, setChartTab] = useState<ChartTab>("line");
   const { theme } = useTheme();
   const dark = theme === "dark";
@@ -107,12 +111,17 @@ export default function Reports() {
 
   const handleSync = async () => {
     try {
-      const result = await sync.mutateAsync();
+      const result = await sync.mutateAsync({ data: {} });
       toast({
         title: "Sync complete",
-        description: `Synced: ${result.platformsSynced.join(", ")}`,
+        description: result.results
+          ? `Synced: ${result.results.filter((r) => r.status === "synced").map((r) => r.platform).join(", ") || "none"}`
+          : "Sync queued.",
       });
+      // New rows change the recent list, the trends and the dashboard summary.
       queryClient.invalidateQueries({ queryKey: getListRecentMetadataQueryKey({ limit: 10 }) });
+      queryClient.invalidateQueries({ queryKey: getGetEngagementTrendsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
     } catch {
       toast({ title: "Sync failed", description: "Could not sync metadata.", variant: "destructive" });
     }
@@ -126,10 +135,11 @@ export default function Reports() {
       e.platform,
       `"${(e.title ?? e.contentId ?? "").replace(/"/g, '""')}"`,
       e.contentType,
-      e.views ?? 0,
-      e.likes ?? 0,
-      e.comments ?? 0,
-      e.shares ?? 0,
+      // Unknown (null) stays an empty cell, never 0.
+      e.views ?? "",
+      e.likes ?? "",
+      e.comments ?? "",
+      e.shares ?? "",
       new Date(e.collectedAt).toLocaleDateString("pt-BR"),
     ]);
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
@@ -176,8 +186,9 @@ export default function Reports() {
     YouTube: dp.youtube,
     Instagram: dp.instagram,
     Facebook: dp.facebook,
-    TikTok: dp.tiktok ?? 0,
-    Twitter: dp.twitter ?? 0,
+    // null = no data that day: a gap in the line, never 0.
+    TikTok: dp.tiktok,
+    Twitter: dp.twitter,
   }));
 
   const pieData = [
@@ -206,10 +217,12 @@ export default function Reports() {
             <FileText className="w-4 h-4 mr-2" />
             PDF
           </Button>
-          <Button size="sm" onClick={handleSync} disabled={sync.isPending} className="rounded-full h-9">
-            <RefreshCw className={`w-4 h-4 mr-2 ${sync.isPending ? "animate-spin" : ""}`} />
-            {sync.isPending ? "Syncing..." : "Sync Now"}
-          </Button>
+          {can("editor") && (
+            <Button size="sm" onClick={handleSync} disabled={sync.isPending} className="rounded-full h-9">
+              <RefreshCw className={`w-4 h-4 mr-2 ${sync.isPending ? "animate-spin" : ""}`} />
+              {sync.isPending ? "Syncing..." : "Sync Now"}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -235,6 +248,10 @@ export default function Reports() {
         <CardContent className="pb-5">
           {loadingTrends ? (
             <Skeleton className="h-64 w-full rounded-xl" />
+          ) : chartData.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-12">
+              Nenhum dado coletado ainda. Use "Sync Now" após conectar uma conta.
+            </p>
           ) : (
             <>
               {chartTab === "line" && (
@@ -370,4 +387,22 @@ export default function Reports() {
       </Card>
     </div>
   );
+}
+
+export default function Reports() {
+  const { isLoading, isConnected } = useConnections();
+  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
+  if (!METRIC_PLATFORMS.some((p) => isConnected(p))) {
+    return (
+      <div className="space-y-4 animate-in fade-in duration-300" data-testid="reports-empty">
+        <h2 className="text-lg font-semibold">Reports</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {METRIC_PLATFORMS.map((p) => (
+            <ConnectPlatform key={p} platform={p} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return <ReportsContent />;
 }

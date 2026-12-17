@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { insertChain, chainOf } from "../../utils/db-chain.js";
 import { installFetchMock } from "../../../src/test/fetchMock.js";
@@ -62,7 +63,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await request(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(200);
@@ -73,6 +74,8 @@ describe("POST /api/fetch-metadata edge cases", () => {
     expect(res.body.thumbnailUrl).toBe("https://cdn.example.com/img.jpg");
     expect(res.body.historyId).toBe(1);
     expect(state.historyRows).toHaveLength(1);
+    // Counts the page does not expose are stored as null (unknown), never 0.
+    expect(state.historyRows[0]).toMatchObject({ views: null, likes: null, comments: null, shares: null });
   });
 
   it("returns 500 fetch_failed when the upstream responds with a non-200 status", async () => {
@@ -85,7 +88,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await request(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -109,7 +112,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await request(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -129,7 +132,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await request(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -155,7 +158,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await request(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(500);
@@ -178,7 +181,7 @@ describe("POST /api/fetch-metadata edge cases", () => {
       ],
     });
 
-    const res = await request(app).post("/api/fetch-metadata").send({ url: FB_URL });
+    const res = await asMember(app).post("/api/fetch-metadata").send({ url: FB_URL });
     installed.restore();
 
     expect(res.status).toBe(413);

@@ -1,32 +1,50 @@
 import React, { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Heart, MessageCircle, Repeat, TrendingUp, Bookmark } from "lucide-react";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { getApiUrl } from "@/lib/api-url";
+import { ConnectPlatform, NeedsReconnect } from "@/components/connect-platform";
+import { authFetch, getApiUrl } from "@/lib/api-url";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString();
 }
 
-export default function TwitterPage() {
+function TwitterContent() {
   const [profile, setProfile] = useState<any>(null);
   const [tweets, setTweets] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [notConnected, setNotConnected] = useState(false);
+  const [reconnect, setReconnect] = useState<{ reason?: string } | null>(null);
 
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      fetch(`${base}twitter/profile`).then((r) => r.json()),
-      fetch(`${base}twitter/tweets?limit=20`).then((r) => r.json()),
-      fetch(`${base}twitter/analytics`).then((r) => r.json()),
+      authFetch(`${base}twitter/profile`).then(async (r) => {
+        if (r.ok) return r.json();
+        // Only a 404 with error "not_connected" means "no account"; other 404s
+        // (e.g. workspace_not_found) are errors, not a connect prompt.
+        if (r.status === 404) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "not_connected") setNotConnected(true);
+        }
+        // A stale status cache can still say "active": the data route answers 409.
+        if (r.status === 409) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "needs_reconnect") setReconnect({ reason: body.reason });
+        }
+        return null;
+      }),
+      authFetch(`${base}twitter/tweets?limit=20`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}twitter/analytics`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([p, t, a]) => {
       setProfile(p);
       setTweets(t);
@@ -34,6 +52,9 @@ export default function TwitterPage() {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, []);
+
+  if (notConnected) return <ConnectPlatform platform="twitter" />;
+  if (reconnect) return <NeedsReconnect platform="twitter" reason={reconnect.reason} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -64,7 +85,14 @@ export default function TwitterPage() {
         {[
           { label: "Seguidores", value: fmt(profile?.followersCount), icon: Users },
           { label: "Impressões", value: fmt(analytics?.totalViews), icon: Eye },
-          { label: "Curtidas", value: fmt(analytics?.totalLikes), icon: Heart },
+          // Real likes of the listed tweets (the analytics payload has no likes total).
+          {
+            label: "Curtidas (posts listados)",
+            value: Array.isArray(tweets?.items)
+              ? fmt(tweets.items.reduce((s: number, t: { likeCount?: number | null }) => s + (t.likeCount ?? 0), 0))
+              : "—",
+            icon: Heart,
+          },
           { label: "Taxa Eng.", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
         ].map(({ label, value, icon: Icon }) => (
           <Card key={label}>
@@ -117,5 +145,13 @@ export default function TwitterPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function TwitterPage() {
+  return (
+    <PlatformGate platform="twitter">
+      <TwitterContent />
+    </PlatformGate>
   );
 }

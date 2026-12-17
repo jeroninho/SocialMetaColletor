@@ -7,13 +7,7 @@
  */
 
 export interface FacebookPage {
-  id: string;
+  platform: string;
   name: string;
-  about?: string;
-  category?: string;
-  fanCount: number;
   followersCount: number;
-  talkingAboutCount?: number;
-  websiteUrl?: string;
-  profilePictureUrl?: string;
 }

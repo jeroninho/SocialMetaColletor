@@ -7,13 +7,16 @@
  */
 
 export interface InstagramProfile {
-  id: string;
+  platform: string;
   username: string;
-  name?: string;
-  biography?: string;
-  followersCount: number;
-  followingCount: number;
-  mediaCount: number;
-  profilePictureUrl?: string;
-  website?: string;
+  /**
+   * null when unknown (e.g. token without the insights scope)
+   * @nullable
+   */
+  followersCount: number | null;
+  /**
+   * null when unknown
+   * @nullable
+   */
+  mediaCount: number | null;
 }

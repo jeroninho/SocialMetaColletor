@@ -5,14 +5,28 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
+import type { PlatformAuthStatusStatus } from "./platformAuthStatusStatus";
 
 export interface PlatformAuthStatus {
   connected: boolean;
   accountName?: string;
   connectedAt?: Date;
-  expiresAt?: Date;
-  /** True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize. */
+  /** @nullable */
+  expiresAt?: Date | null;
+  /** True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize. */
   needsReconnect?: boolean;
   /** List of OAuth scopes that are required but missing from the stored grant. */
   missingScopes?: string[];
+  /** True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's). */
+  configured: boolean;
+  /**
+   * Health of the connection; null when the platform is not connected.
+   * @nullable
+   */
+  status: PlatformAuthStatusStatus;
+  /**
+   * Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.
+   * @nullable
+   */
+  statusReason: string | null;
 }

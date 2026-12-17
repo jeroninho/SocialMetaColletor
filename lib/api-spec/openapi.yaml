@@ -20,6 +20,12 @@ tags:
     description: Facebook metadata
   - name: dashboard
     description: Aggregated dashboard data
+  - name: comparator
+    description: Cross-platform comparison
+  - name: workspaces
+    description: Workspaces and memberships
+  - name: invites
+    description: Workspace invites
 paths:
   /healthz:
     get:
@@ -40,6 +46,8 @@ paths:
       operationId: getAuthStatus
       tags: [auth]
       summary: Get authentication status for all platforms
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Auth status for all platforms
@@ -59,6 +67,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/OAuthConnectBody"
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Connection initiated
@@ -78,6 +88,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/OAuthConnectBody"
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Connection initiated
@@ -97,6 +109,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/OAuthConnectBody"
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Connection initiated
@@ -111,6 +125,7 @@ paths:
       tags: [auth]
       summary: Disconnect a platform
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: platform
           in: path
           required: true
@@ -123,13 +138,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SuccessResponse"
+                $ref: "#/components/schemas/DisconnectResponse"
 
   /youtube/channel:
     get:
       operationId: getYoutubeChannel
       tags: [youtube]
       summary: Get YouTube channel metadata
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Channel metadata
@@ -137,6 +154,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/YoutubeChannel"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /youtube/videos:
     get:
@@ -144,6 +168,7 @@ paths:
       tags: [youtube]
       summary: List YouTube videos with metadata
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: limit
           in: query
           schema:
@@ -161,6 +186,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/YoutubeVideoList"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /youtube/videos/{videoId}:
     get:
@@ -168,6 +200,7 @@ paths:
       tags: [youtube]
       summary: Get specific YouTube video metadata
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: videoId
           in: path
           required: true
@@ -180,12 +213,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/YoutubeVideo"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /youtube/analytics:
     get:
       operationId: getYoutubeAnalytics
       tags: [youtube]
       summary: Get YouTube channel analytics summary
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Analytics data
@@ -193,12 +235,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlatformAnalytics"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /instagram/profile:
     get:
       operationId: getInstagramProfile
       tags: [instagram]
       summary: Get Instagram profile metadata
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Profile metadata
@@ -206,6 +257,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InstagramProfile"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /instagram/media:
     get:
@@ -213,6 +271,7 @@ paths:
       tags: [instagram]
       summary: List Instagram media with metadata
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: limit
           in: query
           schema:
@@ -230,12 +289,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InstagramMediaList"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /instagram/analytics:
     get:
       operationId: getInstagramAnalytics
       tags: [instagram]
       summary: Get Instagram analytics summary
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Analytics data
@@ -243,12 +311,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlatformAnalytics"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /facebook/page:
     get:
       operationId: getFacebookPage
       tags: [facebook]
       summary: Get Facebook page metadata
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Page metadata
@@ -256,6 +333,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FacebookPage"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /facebook/posts:
     get:
@@ -263,6 +347,7 @@ paths:
       tags: [facebook]
       summary: List Facebook posts with metadata
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: limit
           in: query
           schema:
@@ -280,12 +365,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FacebookPostList"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /facebook/analytics:
     get:
       operationId: getFacebookAnalytics
       tags: [facebook]
       summary: Get Facebook page analytics summary
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Analytics data
@@ -293,12 +387,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PlatformAnalytics"
+        "404":
+          description: "Platform not connected in the active workspace (`not_connected`) or workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 
   /dashboard/summary:
     get:
       operationId: getDashboardSummary
       tags: [dashboard]
       summary: Get aggregated summary across all platforms
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Dashboard summary
@@ -313,6 +416,7 @@ paths:
       tags: [dashboard]
       summary: List recently collected metadata entries
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: limit
           in: query
           schema:
@@ -331,6 +435,8 @@ paths:
       operationId: getEngagementTrends
       tags: [dashboard]
       summary: Get engagement trends over time per platform
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Engagement trends
@@ -343,14 +449,34 @@ paths:
     post:
       operationId: syncAllMetadata
       tags: [dashboard]
-      summary: Trigger a sync of all connected platforms metadata
+      summary: Trigger a sync of connected platforms metadata (editor role)
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncBody"
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
-          description: Sync started
+          description: Sync ran inline (no queue configured)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncResponse"
+        "202":
+          description: Sync queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncResponse"
+        "403":
+          description: Requires editor role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
 
   /fetch-metadata:
     post:
@@ -364,6 +490,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/FetchMetadataBody"
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
       responses:
         "200":
           description: Normalized metadata
@@ -384,6 +512,7 @@ paths:
       tags: [fetch]
       summary: List previously fetched URLs with their metadata
       parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
         - name: limit
           in: query
           schema:
@@ -402,7 +531,438 @@ paths:
               schema:
                 $ref: "#/components/schemas/FetchHistoryList"
 
+  /comparator:
+    get:
+      operationId: getComparator
+      tags: [comparator]
+      summary: Compare collected metrics across platforms
+      description: "Only platforms connected in the active workspace are compared; the others are listed in `notConnected`."
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceId"
+        - name: platforms
+          in: query
+          required: true
+          description: Comma-separated platform list
+          schema:
+            type: string
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Comparison
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComparatorResponse"
+        "400":
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /workspaces:
+    get:
+      operationId: listWorkspaces
+      tags: [workspaces]
+      summary: List the workspaces of the current user
+      responses:
+        "200":
+          description: Workspaces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceList"
+    post:
+      operationId: createWorkspace
+      tags: [workspaces]
+      summary: Create a workspace (the caller becomes owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceNameBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /workspaces/{id}:
+    patch:
+      operationId: renameWorkspace
+      tags: [workspaces]
+      summary: Rename a workspace (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceNameBody"
+      responses:
+        "200":
+          description: Renamed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Requires owner role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: deleteWorkspace
+      tags: [workspaces]
+      summary: Delete a workspace (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "403":
+          description: Requires owner role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /workspaces/{id}/members:
+    get:
+      operationId: listWorkspaceMembers
+      tags: [workspaces]
+      summary: List members of a workspace
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceMemberList"
+        "404":
+          description: "Workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /workspaces/{id}/members/{userId}:
+    patch:
+      operationId: updateWorkspaceMemberRole
+      tags: [workspaces]
+      summary: Change a member's role (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceRoleBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceMemberRoleResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Requires owner role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace (`workspace_not_found`) or member (`member_not_found`) not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: "Would remove the last owner (`last_owner`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: removeWorkspaceMember
+      tags: [workspaces]
+      summary: Remove a member, or leave the workspace when userId is the caller
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Removed
+        "403":
+          description: Requires owner role to remove someone else
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace (`workspace_not_found`) or member (`member_not_found`) not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: "Would remove the last owner (`last_owner`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /workspaces/{id}/invites:
+    post:
+      operationId: createWorkspaceInvite
+      tags: [workspaces]
+      summary: Create an invite link (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteBody"
+      responses:
+        "201":
+          description: Invite created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedInvite"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Requires owner role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    get:
+      operationId: listWorkspaceInvites
+      tags: [workspaces]
+      summary: List pending invites (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pending invites
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceInviteList"
+        "403":
+          description: Requires owner role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace not found (`workspace_not_found`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /workspaces/{id}/invites/{inviteId}:
+    delete:
+      operationId: revokeWorkspaceInvite
+      tags: [workspaces]
+      summary: Revoke an invite (owner only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: inviteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Revoked
+        "403":
+          description: Requires owner role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: "Workspace (`workspace_not_found`) or invite (`invite_not_found`) not found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /invites/{token}:
+    get:
+      operationId: previewInvite
+      tags: [invites]
+      summary: Preview an invite (public)
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Invite preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitePreview"
+        "404":
+          description: "`invite_not_found`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "410":
+          description: "`invite_expired`, `invite_used` or `invite_revoked`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /invites/{token}/accept:
+    post:
+      operationId: acceptInvite
+      tags: [invites]
+      summary: Accept an invite as the current user
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedInvite"
+        "404":
+          description: "`invite_not_found`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "410":
+          description: "`invite_expired`, `invite_used` or `invite_revoked`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 components:
+  parameters:
+    WorkspaceId:
+      name: X-Workspace-Id
+      in: header
+      required: false
+      description: Active workspace. The API client sets it automatically from the stored workspace.
+      schema:
+        type: string
   schemas:
     HealthStatus:
       type: object
@@ -421,10 +981,22 @@ components:
           $ref: "#/components/schemas/PlatformAuthStatus"
         facebook:
           $ref: "#/components/schemas/PlatformAuthStatus"
+        tiktok:
+          $ref: "#/components/schemas/PlatformAuthStatus"
+        twitter:
+          $ref: "#/components/schemas/PlatformAuthStatus"
+        ga4:
+          $ref: "#/components/schemas/PlatformAuthStatus"
+        threads:
+          $ref: "#/components/schemas/PlatformAuthStatus"
       required:
         - youtube
         - instagram
         - facebook
+        - tiktok
+        - twitter
+        - ga4
+        - threads
 
     PlatformAuthStatus:
       type: object
@@ -437,18 +1009,31 @@ components:
           type: string
           format: date-time
         expiresAt:
-          type: string
+          type: [string, "null"]
           format: date-time
         needsReconnect:
           type: boolean
-          description: True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.
+          description: True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.
         missingScopes:
           type: array
           items:
             type: string
           description: List of OAuth scopes that are required but missing from the stored grant.
+        configured:
+          type: boolean
+          description: True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).
+        status:
+          type: [string, "null"]
+          enum: [active, needs_reconnect, null]
+          description: Health of the connection; null when the platform is not connected.
+        statusReason:
+          type: [string, "null"]
+          description: Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.
       required:
         - connected
+        - configured
+        - status
+        - statusReason
 
     OAuthConnectBody:
       type: object
@@ -474,6 +1059,21 @@ components:
         - success
         - platform
         - accountName
+
+    DisconnectResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        revoked:
+          type: boolean
+          description: True when the grant was revoked at the provider (Google, only when the sibling YouTube/GA4 connection is not connected in the workspace).
+      required:
+        - success
+        - message
+        - revoked
 
     SuccessResponse:
       type: object
@@ -502,10 +1102,12 @@ components:
         viewCount:
           type: integer
         thumbnailUrl:
-          type: string
+          type: [string, "null"]
         publishedAt:
           type: string
           format: date-time
+        analyticsReason:
+          $ref: "#/components/schemas/AnalyticsReason"
         analyticsAvailable:
           type: boolean
           description: Whether YouTube Analytics API data is available (requires yt-analytics.readonly scope)
@@ -513,34 +1115,34 @@ components:
           type: integer
           description: Period in days the analytics metrics cover
         watchTimeMinutes:
-          type: integer
+          type: [integer, "null"]
           description: Total minutes watched in period (Analytics API)
         averageViewDuration:
-          type: number
+          type: [number, "null"]
           description: Average view duration in seconds (Analytics API)
         thumbnailImpressions:
-          type: integer
+          type: [integer, "null"]
           description: Total thumbnail impressions in period (Analytics API)
         thumbnailCtr:
-          type: number
+          type: [number, "null"]
           description: Click-through rate on thumbnails (0..1) in period (Analytics API)
         subscribersGained:
-          type: integer
+          type: [integer, "null"]
           description: Subscribers gained in period (Analytics API)
         subscribersLost:
-          type: integer
+          type: [integer, "null"]
           description: Subscribers lost in period (Analytics API)
         viewsInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Views accumulated within the period (Analytics API)
         likesInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Likes within the period (Analytics API)
         commentsInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Comments within the period (Analytics API)
         sharesInPeriod:
-          type: integer
+          type: [integer, "null"]
           description: Shares within the period (Analytics API)
       required:
         - id
@@ -602,29 +1204,20 @@ components:
     InstagramProfile:
       type: object
       properties:
-        id:
+        platform:
           type: string
         username:
           type: string
-        name:
-          type: string
-        biography:
-          type: string
         followersCount:
-          type: integer
-        followingCount:
-          type: integer
+          type: [integer, "null"]
+          description: null when unknown (e.g. token without the insights scope)
         mediaCount:
-          type: integer
-        profilePictureUrl:
-          type: string
-        website:
-          type: string
+          type: [integer, "null"]
+          description: null when unknown
       required:
-        - id
+        - platform
         - username
         - followersCount
-        - followingCount
         - mediaCount
 
     InstagramMedia:
@@ -634,21 +1227,10 @@ components:
           type: string
         caption:
           type: string
-        mediaType:
-          type: string
-          enum: [IMAGE, VIDEO, CAROUSEL_ALBUM]
         likeCount:
           type: integer
         commentsCount:
           type: integer
-        reach:
-          type: integer
-        impressions:
-          type: integer
-        mediaUrl:
-          type: string
-        thumbnailUrl:
-          type: string
         timestamp:
           type: string
           format: date-time
@@ -656,7 +1238,6 @@ components:
           type: string
       required:
         - id
-        - mediaType
         - likeCount
         - commentsCount
 
@@ -682,28 +1263,15 @@ components:
     FacebookPage:
       type: object
       properties:
-        id:
+        platform:
           type: string
         name:
           type: string
-        about:
-          type: string
-        category:
-          type: string
-        fanCount:
-          type: integer
         followersCount:
           type: integer
-        talkingAboutCount:
-          type: integer
-        websiteUrl:
-          type: string
-        profilePictureUrl:
-          type: string
       required:
-        - id
+        - platform
         - name
-        - fanCount
         - followersCount
 
     FacebookPost:
@@ -713,20 +1281,12 @@ components:
           type: string
         message:
           type: string
-        story:
-          type: string
         likeCount:
           type: integer
         commentCount:
           type: integer
         shareCount:
           type: integer
-        reach:
-          type: integer
-        impressions:
-          type: integer
-        postType:
-          type: string
         createdTime:
           type: string
           format: date-time
@@ -759,25 +1319,26 @@ components:
 
     PlatformAnalytics:
       type: object
+      description: "When `analyticsReason` is `upstream_error` only `platform`, `analyticsAvailable` and `analyticsReason` are present."
       properties:
         platform:
           type: string
         totalContent:
-          type: integer
+          type: [integer, "null"]
         totalViews:
-          type: integer
+          type: [integer, "null"]
         totalLikes:
-          type: integer
+          type: [integer, "null"]
         totalComments:
-          type: integer
+          type: [integer, "null"]
         totalShares:
-          type: integer
+          type: [integer, "null"]
         averageEngagementRate:
-          type: number
+          type: [number, "null"]
         followerCount:
-          type: integer
+          type: [integer, "null"]
         growthRate:
-          type: number
+          type: [number, "null"]
         topContent:
           type: array
           items:
@@ -786,50 +1347,52 @@ components:
           $ref: "#/components/schemas/NormalizedPlatformMetrics"
         analyticsAvailable:
           type: boolean
-          description: Whether real analytics data is available (vs metadata-only or mock)
+          description: Whether real analytics data is available
+        analyticsReason:
+          $ref: "#/components/schemas/AnalyticsReason"
         watchTimeMinutes:
-          type: integer
+          type: [integer, "null"]
         thumbnailImpressions:
-          type: integer
+          type: [integer, "null"]
         thumbnailCtr:
-          type: number
+          type: [number, "null"]
         subscribersGained:
-          type: integer
+          type: [integer, "null"]
         subscribersLost:
-          type: integer
+          type: [integer, "null"]
         periodDays:
           type: integer
       required:
         - platform
-        - totalContent
-        - totalViews
-        - totalLikes
-        - totalComments
-        - averageEngagementRate
-        - followerCount
+        - analyticsAvailable
+        - analyticsReason
+
+    AnalyticsReason:
+      type: string
+      enum: [ok, insufficient_scope, no_signal, upstream_error]
 
     NormalizedPlatformMetrics:
       type: object
-      description: Unified metrics contract that all platforms must satisfy
+      description: Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).
       properties:
         platform:
           type: string
         followers:
-          type: integer
+          type: [integer, "null"]
         totalViews:
-          type: integer
+          type: [integer, "null"]
         engagementRate:
-          type: number
+          type: [number, "null"]
         reach:
-          type: integer
+          type: [integer, "null"]
         impressions:
-          type: integer
+          type: [integer, "null"]
         ctr:
-          type: number
+          type: [number, "null"]
         watchTimeMinutes:
-          type: integer
+          type: [integer, "null"]
         postsCount:
-          type: integer
+          type: [integer, "null"]
         periodDays:
           type: integer
         lastUpdated:
@@ -860,7 +1423,7 @@ components:
         likes:
           type: integer
         engagementRate:
-          type: number
+          type: [number, "null"]
         platform:
           type: string
       required:
@@ -879,24 +1442,19 @@ components:
         connectedPlatforms:
           type: integer
         totalFollowers:
-          type: integer
+          type: [integer, "null"]
         totalContent:
-          type: integer
+          type: [integer, "null"]
         totalViews:
-          type: integer
+          type: [integer, "null"]
         totalEngagements:
-          type: integer
+          type: [integer, "null"]
         averageEngagementRate:
-          type: number
+          type: [number, "null"]
         platformBreakdown:
           type: array
           items:
             $ref: "#/components/schemas/PlatformBreakdown"
-        normalizedBreakdown:
-          type: array
-          description: Unified normalized metrics across all platforms
-          items:
-            $ref: "#/components/schemas/NormalizedPlatformMetrics"
         lastSyncAt:
           type: string
           format: date-time
@@ -917,28 +1475,21 @@ components:
           type: string
         connected:
           type: boolean
-        followers:
-          type: integer
-        content:
-          type: integer
-        engagementRate:
-          type: number
-        totalViews:
-          type: integer
-        reach:
-          type: integer
-        impressions:
-          type: integer
-        watchTimeMinutes:
-          type: integer
         analyticsAvailable:
           type: boolean
+        metrics:
+          description: null when the platform is not connected in the workspace or the provider call failed
+          oneOf:
+            - $ref: "#/components/schemas/NormalizedPlatformMetrics"
+            - type: "null"
+        needsReconnect:
+          type: boolean
+          description: true when an account is connected but its token can no longer be used; the user must reconnect
       required:
         - platform
         - connected
-        - followers
-        - content
-        - engagementRate
+        - analyticsAvailable
+        - metrics
 
     RecentMetadataList:
       type: object
@@ -967,13 +1518,19 @@ components:
         title:
           type: string
         views:
-          type: integer
+          type: [integer, "null"]
         likes:
-          type: integer
+          type: [integer, "null"]
         comments:
-          type: integer
+          type: [integer, "null"]
         shares:
-          type: integer
+          type: [integer, "null"]
+        impressions:
+          type: [integer, "null"]
+        reach:
+          type: [integer, "null"]
+        engagementRate:
+          type: [number, "null"]
         collectedAt:
           type: string
           format: date-time
@@ -1006,35 +1563,59 @@ components:
         date:
           type: string
         youtube:
-          type: integer
+          type: [integer, "null"]
         instagram:
-          type: integer
+          type: [integer, "null"]
         facebook:
-          type: integer
+          type: [integer, "null"]
+        tiktok:
+          type: [integer, "null"]
+        twitter:
+          type: [integer, "null"]
       required:
         - date
         - youtube
         - instagram
         - facebook
+        - tiktok
+        - twitter
 
-    SyncResponse:
+    SyncBody:
       type: object
       properties:
-        success:
-          type: boolean
-        message:
-          type: string
-        platformsSynced:
+        platforms:
           type: array
           items:
             type: string
-        syncedAt:
+          description: Defaults to youtube, instagram and facebook
+
+    SyncPlatformResult:
+      type: object
+      properties:
+        platform:
           type: string
-          format: date-time
+        status:
+          type: string
+          enum: [synced, not_connected, failed]
+        inserted:
+          type: integer
+        error:
+          type: string
       required:
-        - success
-        - message
-        - platformsSynced
+        - platform
+        - status
+        - inserted
+
+    SyncResponse:
+      type: object
+      description: "202 carries `jobId` (queued); 200 carries `results` (ran inline)."
+      properties:
+        jobId:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncPlatformResult"
 
     FetchMetadataBody:
       type: object
@@ -1154,3 +1735,317 @@ components:
         - title
         - author
         - fetchedAt
+
+    ApiError:
+      type: object
+      description: "Standard error body. Includes `not_connected` (with `platform`) and `workspace_not_found`."
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        platform:
+          type: string
+      required:
+        - error
+
+    WorkspaceRole:
+      type: string
+      enum: [owner, editor, viewer]
+
+    Workspace:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+      required:
+        - id
+        - name
+        - role
+
+    WorkspaceList:
+      type: object
+      properties:
+        workspaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/Workspace"
+      required:
+        - workspaces
+
+    WorkspaceResponse:
+      type: object
+      properties:
+        workspace:
+          $ref: "#/components/schemas/Workspace"
+      required:
+        - workspace
+
+    WorkspaceNameBody:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+      required:
+        - name
+
+    WorkspaceRoleBody:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+      required:
+        - role
+
+    WorkspaceMember:
+      type: object
+      properties:
+        userId:
+          type: string
+        nome:
+          type: string
+        email:
+          type: string
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        joinedAt:
+          type: string
+          format: date-time
+      required:
+        - userId
+        - nome
+        - email
+        - role
+        - joinedAt
+
+    WorkspaceMemberList:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceMember"
+      required:
+        - members
+
+    WorkspaceMemberRoleResponse:
+      type: object
+      properties:
+        member:
+          type: object
+          properties:
+            userId:
+              type: string
+            role:
+              $ref: "#/components/schemas/WorkspaceRole"
+          required:
+            - userId
+            - role
+      required:
+        - member
+
+    InviteRole:
+      type: string
+      enum: [editor, viewer]
+
+    InviteBody:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/InviteRole"
+      required:
+        - role
+
+    WorkspaceInvite:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          $ref: "#/components/schemas/InviteRole"
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - role
+        - expiresAt
+        - createdAt
+
+    WorkspaceInviteList:
+      type: object
+      properties:
+        invites:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceInvite"
+      required:
+        - invites
+
+    CreatedInvite:
+      type: object
+      properties:
+        invite:
+          type: object
+          properties:
+            id:
+              type: string
+            role:
+              $ref: "#/components/schemas/InviteRole"
+            expiresAt:
+              type: string
+              format: date-time
+          required:
+            - id
+            - role
+            - expiresAt
+        url:
+          type: string
+          description: Shareable link; the token is only returned here
+      required:
+        - invite
+        - url
+
+    InvitePreview:
+      type: object
+      properties:
+        workspaceName:
+          type: string
+        role:
+          $ref: "#/components/schemas/InviteRole"
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - workspaceName
+        - role
+        - expiresAt
+
+    AcceptedInvite:
+      type: object
+      properties:
+        workspaceId:
+          type: string
+        role:
+          $ref: "#/components/schemas/WorkspaceRole"
+        alreadyMember:
+          type: boolean
+      required:
+        - workspaceId
+        - role
+        - alreadyMember
+
+    ComparatorPeriod:
+      type: object
+      properties:
+        startDate:
+          type: string
+        endDate:
+          type: string
+        days:
+          type: integer
+      required:
+        - startDate
+        - endDate
+        - days
+
+    ComparatorDataPoint:
+      type: object
+      properties:
+        date:
+          type: string
+        views:
+          type: [integer, "null"]
+        likes:
+          type: [integer, "null"]
+        comments:
+          type: [integer, "null"]
+        shares:
+          type: [integer, "null"]
+        engagementRate:
+          type: [number, "null"]
+      required:
+        - date
+        - views
+        - likes
+        - comments
+        - shares
+        - engagementRate
+
+    ComparatorSummary:
+      type: object
+      properties:
+        totalViews:
+          type: [integer, "null"]
+        totalLikes:
+          type: [integer, "null"]
+        totalComments:
+          type: [integer, "null"]
+        totalShares:
+          type: [integer, "null"]
+        avgEngagementRate:
+          type: [number, "null"]
+        followers:
+          type: [integer, "null"]
+          description: Not tracked in collected metadata; null means unknown
+        growthRate:
+          type: [number, "null"]
+          description: Not tracked in collected metadata; null means unknown
+      required:
+        - totalViews
+        - totalLikes
+        - totalComments
+        - totalShares
+        - avgEngagementRate
+        - followers
+        - growthRate
+
+    ComparatorPlatform:
+      type: object
+      properties:
+        platform:
+          type: string
+        period:
+          $ref: "#/components/schemas/ComparatorPeriod"
+        summary:
+          $ref: "#/components/schemas/ComparatorSummary"
+        dataPoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComparatorDataPoint"
+      required:
+        - platform
+        - period
+        - summary
+        - dataPoints
+
+    ComparatorResponse:
+      type: object
+      properties:
+        comparison:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComparatorPlatform"
+        notConnected:
+          type: array
+          items:
+            type: string
+          description: Requested platforms that are not connected in the workspace
+        availablePlatforms:
+          type: array
+          items:
+            type: string
+          description: Platforms connected in the workspace
+      required:
+        - comparison
+        - notConnected
+        - availablePlatforms

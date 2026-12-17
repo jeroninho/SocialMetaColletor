@@ -42,8 +42,8 @@ describe("YouTubeProvider", () => {
       expect(result.views).toBe(0);
       expect(result.watchTimeMinutes).toBe(0);
       expect(result.likes).toBe(0);
-      expect(result.thumbnailImpressions).toBe(0);
-      expect(result.thumbnailCtr).toBe(0);
+      expect(result.thumbnailImpressions).toBeNull();
+      expect(result.thumbnailCtr).toBeNull();
     });
 
     it("returns unavailable=false when no encrypted token is provided", async () => {
@@ -124,7 +124,7 @@ describe("YouTubeProvider", () => {
 
       expect(result.available).toBe(true);
       expect(result.views).toBe(0);
-      expect(result.thumbnailImpressions).toBe(0);
+      expect(result.thumbnailImpressions).toBeNull();
     });
 
     it("falls back to unavailable when the upstream analytics call throws", async () => {
@@ -173,8 +173,8 @@ describe("YouTubeProvider", () => {
 
       expect(result.available).toBe(true);
       expect(result.views).toBe(10);
-      expect(result.thumbnailImpressions).toBe(0);
-      expect(result.thumbnailCtr).toBe(0);
+      expect(result.thumbnailImpressions).toBeNull();
+      expect(result.thumbnailCtr).toBeNull();
     });
   });
 
@@ -195,6 +195,7 @@ describe("YouTubeProvider", () => {
               viewCount: "50000",
               videoCount: "42",
             },
+            contentDetails: { relatedPlaylists: { uploads: "UU123" } },
           },
         ],
       };
@@ -232,7 +233,7 @@ describe("YouTubeProvider", () => {
       expect(metrics.platform).toBe("youtube");
       expect(metrics.followers).toBe(1000);
       expect(metrics.totalViews).toBe(2000);
-      expect(metrics.reach).toBe(2000);
+      expect(metrics.reach).toBeNull();
       expect(metrics.watchTimeMinutes).toBe(800);
       expect(metrics.impressions).toBe(10000);
       expect(metrics.ctr).toBeCloseTo(0.07);
@@ -250,12 +251,12 @@ describe("YouTubeProvider", () => {
             respond: () => ({ body: channelStatsResponse() }),
           },
           {
-            match: (url) => url.includes("youtube/v3/search"),
+            match: (url) => url.includes("youtube/v3/playlistItems"),
             respond: () => ({
               body: {
                 items: [
-                  { id: { videoId: "v1" } },
-                  { id: { videoId: "v2" } },
+                  { contentDetails: { videoId: "v1" } },
+                  { contentDetails: { videoId: "v2" } },
                 ],
               },
             }),
@@ -290,12 +291,12 @@ describe("YouTubeProvider", () => {
       expect(metrics.platform).toBe("youtube");
       expect(metrics.followers).toBe(1000);
       expect(metrics.totalViews).toBe(50000);
-      expect(metrics.reach).toBe(50000);
+      expect(metrics.reach).toBeNull();
       // average engagement rate from recent: (40 / 300) * 100
       expect(metrics.engagementRate).toBeCloseTo((40 / 300) * 100);
-      expect(metrics.impressions).toBe(0);
-      expect(metrics.ctr).toBe(0);
-      expect(metrics.watchTimeMinutes).toBe(0);
+      expect(metrics.impressions).toBeNull();
+      expect(metrics.ctr).toBeNull();
+      expect(metrics.watchTimeMinutes).toBeNull();
       expect(metrics.postsCount).toBe(42);
     });
   });
@@ -317,13 +318,11 @@ describe("YouTubeProvider", () => {
       );
     });
 
-    it("returns mock data when no token is supplied", async () => {
+    it("rejects (never returns placeholder data) when no token is supplied", async () => {
       const { restore } = installFetchMock({ routes: [] });
       restoreFetch = restore;
 
-      const stats = await provider.getChannelStats("");
-      expect(stats.channelId).toBe("mock_channel_yt");
-      expect(stats.subscribers).toBeGreaterThan(0);
+      await expect(provider.getChannelStats("")).rejects.toThrow(/No YouTube access token/);
     });
   });
 

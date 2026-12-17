@@ -18,59 +18,287 @@ export const HealthCheckResponse = zod.object({
 /**
  * @summary Get authentication status for all platforms
  */
+export const GetAuthStatusHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetAuthStatusResponse = zod.object({
   youtube: zod.object({
     connected: zod.boolean(),
     accountName: zod.string().optional(),
     connectedAt: zod.coerce.date().optional(),
-    expiresAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
     needsReconnect: zod
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   instagram: zod.object({
     connected: zod.boolean(),
     accountName: zod.string().optional(),
     connectedAt: zod.coerce.date().optional(),
-    expiresAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
     needsReconnect: zod
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
   facebook: zod.object({
     connected: zod.boolean(),
     accountName: zod.string().optional(),
     connectedAt: zod.coerce.date().optional(),
-    expiresAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
     needsReconnect: zod
       .boolean()
       .optional()
       .describe(
-        "True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize.",
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
       ),
     missingScopes: zod
       .array(zod.string())
       .optional()
       .describe(
         "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
+      ),
+  }),
+  tiktok: zod.object({
+    connected: zod.boolean(),
+    accountName: zod.string().optional(),
+    connectedAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
+    needsReconnect: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
+      ),
+    missingScopes: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
+      ),
+  }),
+  twitter: zod.object({
+    connected: zod.boolean(),
+    accountName: zod.string().optional(),
+    connectedAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
+    needsReconnect: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
+      ),
+    missingScopes: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
+      ),
+  }),
+  ga4: zod.object({
+    connected: zod.boolean(),
+    accountName: zod.string().optional(),
+    connectedAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
+    needsReconnect: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
+      ),
+    missingScopes: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
+      ),
+  }),
+  threads: zod.object({
+    connected: zod.boolean(),
+    accountName: zod.string().optional(),
+    connectedAt: zod.coerce.date().optional(),
+    expiresAt: zod.coerce.date().nullish(),
+    needsReconnect: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize.",
+      ),
+    missingScopes: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "List of OAuth scopes that are required but missing from the stored grant.",
+      ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's).",
+      ),
+    status: zod
+      .union([
+        zod.literal("active"),
+        zod.literal("needs_reconnect"),
+        zod.literal(null),
+      ])
+      .nullable()
+      .describe(
+        "Health of the connection; null when the platform is not connected.",
+      ),
+    statusReason: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.",
       ),
   }),
 });
@@ -78,6 +306,15 @@ export const GetAuthStatusResponse = zod.object({
 /**
  * @summary Initiate YouTube OAuth2 connection
  */
+export const ConnectYoutubeHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ConnectYoutubeBody = zod.object({
   accessToken: zod.string(),
   accountName: zod.string(),
@@ -92,6 +329,15 @@ export const ConnectYoutubeResponse = zod.object({
 /**
  * @summary Initiate Instagram OAuth2 connection
  */
+export const ConnectInstagramHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ConnectInstagramBody = zod.object({
   accessToken: zod.string(),
   accountName: zod.string(),
@@ -106,6 +352,15 @@ export const ConnectInstagramResponse = zod.object({
 /**
  * @summary Initiate Facebook OAuth2 connection
  */
+export const ConnectFacebookHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ConnectFacebookBody = zod.object({
   accessToken: zod.string(),
   accountName: zod.string(),
@@ -132,14 +387,37 @@ export const DisconnectPlatformParams = zod.object({
   ]),
 });
 
+export const DisconnectPlatformHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const DisconnectPlatformResponse = zod.object({
   success: zod.boolean(),
   message: zod.string(),
+  revoked: zod
+    .boolean()
+    .describe(
+      "True when the grant was revoked at the provider (Google, only when the sibling YouTube\/GA4 connection is not connected in the workspace).",
+    ),
 });
 
 /**
  * @summary Get YouTube channel metadata
  */
+export const GetYoutubeChannelHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetYoutubeChannelResponse = zod.object({
   id: zod.string(),
   title: zod.string(),
@@ -147,8 +425,11 @@ export const GetYoutubeChannelResponse = zod.object({
   subscriberCount: zod.number(),
   videoCount: zod.number(),
   viewCount: zod.number(),
-  thumbnailUrl: zod.string().optional(),
+  thumbnailUrl: zod.string().nullish(),
   publishedAt: zod.coerce.date().optional(),
+  analyticsReason: zod
+    .enum(["ok", "insufficient_scope", "no_signal", "upstream_error"])
+    .optional(),
   analyticsAvailable: zod
     .boolean()
     .optional()
@@ -161,45 +442,45 @@ export const GetYoutubeChannelResponse = zod.object({
     .describe("Period in days the analytics metrics cover"),
   watchTimeMinutes: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Total minutes watched in period (Analytics API)"),
   averageViewDuration: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Average view duration in seconds (Analytics API)"),
   thumbnailImpressions: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Total thumbnail impressions in period (Analytics API)"),
   thumbnailCtr: zod
     .number()
-    .optional()
+    .nullish()
     .describe(
       "Click-through rate on thumbnails (0..1) in period (Analytics API)",
     ),
   subscribersGained: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Subscribers gained in period (Analytics API)"),
   subscribersLost: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Subscribers lost in period (Analytics API)"),
   viewsInPeriod: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Views accumulated within the period (Analytics API)"),
   likesInPeriod: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Likes within the period (Analytics API)"),
   commentsInPeriod: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Comments within the period (Analytics API)"),
   sharesInPeriod: zod
     .number()
-    .optional()
+    .nullish()
     .describe("Shares within the period (Analytics API)"),
 });
 
@@ -212,6 +493,15 @@ export const listYoutubeVideosQueryOffsetDefault = 0;
 export const ListYoutubeVideosQueryParams = zod.object({
   limit: zod.coerce.number().default(listYoutubeVideosQueryLimitDefault),
   offset: zod.coerce.number().default(listYoutubeVideosQueryOffsetDefault),
+});
+
+export const ListYoutubeVideosHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
 });
 
 export const ListYoutubeVideosResponse = zod.object({
@@ -241,6 +531,15 @@ export const GetYoutubeVideoParams = zod.object({
   videoId: zod.coerce.string(),
 });
 
+export const GetYoutubeVideoHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetYoutubeVideoResponse = zod.object({
   id: zod.string(),
   title: zod.string(),
@@ -257,71 +556,96 @@ export const GetYoutubeVideoResponse = zod.object({
 /**
  * @summary Get YouTube channel analytics summary
  */
-export const GetYoutubeAnalyticsResponse = zod.object({
-  platform: zod.string(),
-  totalContent: zod.number(),
-  totalViews: zod.number(),
-  totalLikes: zod.number(),
-  totalComments: zod.number(),
-  totalShares: zod.number().optional(),
-  averageEngagementRate: zod.number(),
-  followerCount: zod.number(),
-  growthRate: zod.number().optional(),
-  topContent: zod
-    .array(
-      zod.object({
-        id: zod.string(),
-        title: zod.string(),
-        views: zod.number(),
-        likes: zod.number(),
-        engagementRate: zod.number(),
-        platform: zod.string(),
-      }),
-    )
-    .optional(),
-  normalized: zod
-    .object({
-      platform: zod.string(),
-      followers: zod.number(),
-      totalViews: zod.number(),
-      engagementRate: zod.number(),
-      reach: zod.number(),
-      impressions: zod.number(),
-      ctr: zod.number(),
-      watchTimeMinutes: zod.number(),
-      postsCount: zod.number(),
-      periodDays: zod.number(),
-      lastUpdated: zod.coerce.date(),
-    })
-    .optional()
-    .describe("Unified metrics contract that all platforms must satisfy"),
-  analyticsAvailable: zod
-    .boolean()
+export const GetYoutubeAnalyticsHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
     .optional()
     .describe(
-      "Whether real analytics data is available (vs metadata-only or mock)",
+      "Active workspace. The API client sets it automatically from the stored workspace.",
     ),
-  watchTimeMinutes: zod.number().optional(),
-  thumbnailImpressions: zod.number().optional(),
-  thumbnailCtr: zod.number().optional(),
-  subscribersGained: zod.number().optional(),
-  subscribersLost: zod.number().optional(),
-  periodDays: zod.number().optional(),
 });
+
+export const GetYoutubeAnalyticsResponse = zod
+  .object({
+    platform: zod.string(),
+    totalContent: zod.number().nullish(),
+    totalViews: zod.number().nullish(),
+    totalLikes: zod.number().nullish(),
+    totalComments: zod.number().nullish(),
+    totalShares: zod.number().nullish(),
+    averageEngagementRate: zod.number().nullish(),
+    followerCount: zod.number().nullish(),
+    growthRate: zod.number().nullish(),
+    topContent: zod
+      .array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          views: zod.number(),
+          likes: zod.number(),
+          engagementRate: zod.number().nullable(),
+          platform: zod.string(),
+        }),
+      )
+      .optional(),
+    normalized: zod
+      .object({
+        platform: zod.string(),
+        followers: zod.number().nullable(),
+        totalViews: zod.number().nullable(),
+        engagementRate: zod.number().nullable(),
+        reach: zod.number().nullable(),
+        impressions: zod.number().nullable(),
+        ctr: zod.number().nullable(),
+        watchTimeMinutes: zod.number().nullable(),
+        postsCount: zod.number().nullable(),
+        periodDays: zod.number(),
+        lastUpdated: zod.coerce.date(),
+      })
+      .optional()
+      .describe(
+        "Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).",
+      ),
+    analyticsAvailable: zod
+      .boolean()
+      .describe("Whether real analytics data is available"),
+    analyticsReason: zod.enum([
+      "ok",
+      "insufficient_scope",
+      "no_signal",
+      "upstream_error",
+    ]),
+    watchTimeMinutes: zod.number().nullish(),
+    thumbnailImpressions: zod.number().nullish(),
+    thumbnailCtr: zod.number().nullish(),
+    subscribersGained: zod.number().nullish(),
+    subscribersLost: zod.number().nullish(),
+    periodDays: zod.number().optional(),
+  })
+  .describe(
+    "When `analyticsReason` is `upstream_error` only `platform`, `analyticsAvailable` and `analyticsReason` are present.",
+  );
 
 /**
  * @summary Get Instagram profile metadata
  */
+export const GetInstagramProfileHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetInstagramProfileResponse = zod.object({
-  id: zod.string(),
+  platform: zod.string(),
   username: zod.string(),
-  name: zod.string().optional(),
-  biography: zod.string().optional(),
-  followersCount: zod.number(),
-  followingCount: zod.number(),
-  mediaCount: zod.number(),
-  profilePictureUrl: zod.string().optional(),
-  website: zod.string().optional(),
+  followersCount: zod
+    .number()
+    .nullable()
+    .describe("null when unknown (e.g. token without the insights scope)"),
+  mediaCount: zod.number().nullable().describe("null when unknown"),
 });
 
 /**
@@ -335,18 +659,22 @@ export const ListInstagramMediaQueryParams = zod.object({
   offset: zod.coerce.number().default(listInstagramMediaQueryOffsetDefault),
 });
 
+export const ListInstagramMediaHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ListInstagramMediaResponse = zod.object({
   items: zod.array(
     zod.object({
       id: zod.string(),
       caption: zod.string().optional(),
-      mediaType: zod.enum(["IMAGE", "VIDEO", "CAROUSEL_ALBUM"]),
       likeCount: zod.number(),
       commentsCount: zod.number(),
-      reach: zod.number().optional(),
-      impressions: zod.number().optional(),
-      mediaUrl: zod.string().optional(),
-      thumbnailUrl: zod.string().optional(),
       timestamp: zod.coerce.date().optional(),
       platform: zod.string().optional(),
     }),
@@ -359,71 +687,92 @@ export const ListInstagramMediaResponse = zod.object({
 /**
  * @summary Get Instagram analytics summary
  */
-export const GetInstagramAnalyticsResponse = zod.object({
-  platform: zod.string(),
-  totalContent: zod.number(),
-  totalViews: zod.number(),
-  totalLikes: zod.number(),
-  totalComments: zod.number(),
-  totalShares: zod.number().optional(),
-  averageEngagementRate: zod.number(),
-  followerCount: zod.number(),
-  growthRate: zod.number().optional(),
-  topContent: zod
-    .array(
-      zod.object({
-        id: zod.string(),
-        title: zod.string(),
-        views: zod.number(),
-        likes: zod.number(),
-        engagementRate: zod.number(),
-        platform: zod.string(),
-      }),
-    )
-    .optional(),
-  normalized: zod
-    .object({
-      platform: zod.string(),
-      followers: zod.number(),
-      totalViews: zod.number(),
-      engagementRate: zod.number(),
-      reach: zod.number(),
-      impressions: zod.number(),
-      ctr: zod.number(),
-      watchTimeMinutes: zod.number(),
-      postsCount: zod.number(),
-      periodDays: zod.number(),
-      lastUpdated: zod.coerce.date(),
-    })
-    .optional()
-    .describe("Unified metrics contract that all platforms must satisfy"),
-  analyticsAvailable: zod
-    .boolean()
+export const GetInstagramAnalyticsHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
     .optional()
     .describe(
-      "Whether real analytics data is available (vs metadata-only or mock)",
+      "Active workspace. The API client sets it automatically from the stored workspace.",
     ),
-  watchTimeMinutes: zod.number().optional(),
-  thumbnailImpressions: zod.number().optional(),
-  thumbnailCtr: zod.number().optional(),
-  subscribersGained: zod.number().optional(),
-  subscribersLost: zod.number().optional(),
-  periodDays: zod.number().optional(),
 });
+
+export const GetInstagramAnalyticsResponse = zod
+  .object({
+    platform: zod.string(),
+    totalContent: zod.number().nullish(),
+    totalViews: zod.number().nullish(),
+    totalLikes: zod.number().nullish(),
+    totalComments: zod.number().nullish(),
+    totalShares: zod.number().nullish(),
+    averageEngagementRate: zod.number().nullish(),
+    followerCount: zod.number().nullish(),
+    growthRate: zod.number().nullish(),
+    topContent: zod
+      .array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          views: zod.number(),
+          likes: zod.number(),
+          engagementRate: zod.number().nullable(),
+          platform: zod.string(),
+        }),
+      )
+      .optional(),
+    normalized: zod
+      .object({
+        platform: zod.string(),
+        followers: zod.number().nullable(),
+        totalViews: zod.number().nullable(),
+        engagementRate: zod.number().nullable(),
+        reach: zod.number().nullable(),
+        impressions: zod.number().nullable(),
+        ctr: zod.number().nullable(),
+        watchTimeMinutes: zod.number().nullable(),
+        postsCount: zod.number().nullable(),
+        periodDays: zod.number(),
+        lastUpdated: zod.coerce.date(),
+      })
+      .optional()
+      .describe(
+        "Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).",
+      ),
+    analyticsAvailable: zod
+      .boolean()
+      .describe("Whether real analytics data is available"),
+    analyticsReason: zod.enum([
+      "ok",
+      "insufficient_scope",
+      "no_signal",
+      "upstream_error",
+    ]),
+    watchTimeMinutes: zod.number().nullish(),
+    thumbnailImpressions: zod.number().nullish(),
+    thumbnailCtr: zod.number().nullish(),
+    subscribersGained: zod.number().nullish(),
+    subscribersLost: zod.number().nullish(),
+    periodDays: zod.number().optional(),
+  })
+  .describe(
+    "When `analyticsReason` is `upstream_error` only `platform`, `analyticsAvailable` and `analyticsReason` are present.",
+  );
 
 /**
  * @summary Get Facebook page metadata
  */
+export const GetFacebookPageHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetFacebookPageResponse = zod.object({
-  id: zod.string(),
+  platform: zod.string(),
   name: zod.string(),
-  about: zod.string().optional(),
-  category: zod.string().optional(),
-  fanCount: zod.number(),
   followersCount: zod.number(),
-  talkingAboutCount: zod.number().optional(),
-  websiteUrl: zod.string().optional(),
-  profilePictureUrl: zod.string().optional(),
 });
 
 /**
@@ -437,18 +786,23 @@ export const ListFacebookPostsQueryParams = zod.object({
   offset: zod.coerce.number().default(listFacebookPostsQueryOffsetDefault),
 });
 
+export const ListFacebookPostsHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ListFacebookPostsResponse = zod.object({
   items: zod.array(
     zod.object({
       id: zod.string(),
       message: zod.string().optional(),
-      story: zod.string().optional(),
       likeCount: zod.number(),
       commentCount: zod.number(),
       shareCount: zod.number(),
-      reach: zod.number().optional(),
-      impressions: zod.number().optional(),
-      postType: zod.string().optional(),
       createdTime: zod.coerce.date().optional(),
       platform: zod.string().optional(),
     }),
@@ -461,103 +815,133 @@ export const ListFacebookPostsResponse = zod.object({
 /**
  * @summary Get Facebook page analytics summary
  */
-export const GetFacebookAnalyticsResponse = zod.object({
-  platform: zod.string(),
-  totalContent: zod.number(),
-  totalViews: zod.number(),
-  totalLikes: zod.number(),
-  totalComments: zod.number(),
-  totalShares: zod.number().optional(),
-  averageEngagementRate: zod.number(),
-  followerCount: zod.number(),
-  growthRate: zod.number().optional(),
-  topContent: zod
-    .array(
-      zod.object({
-        id: zod.string(),
-        title: zod.string(),
-        views: zod.number(),
-        likes: zod.number(),
-        engagementRate: zod.number(),
-        platform: zod.string(),
-      }),
-    )
-    .optional(),
-  normalized: zod
-    .object({
-      platform: zod.string(),
-      followers: zod.number(),
-      totalViews: zod.number(),
-      engagementRate: zod.number(),
-      reach: zod.number(),
-      impressions: zod.number(),
-      ctr: zod.number(),
-      watchTimeMinutes: zod.number(),
-      postsCount: zod.number(),
-      periodDays: zod.number(),
-      lastUpdated: zod.coerce.date(),
-    })
-    .optional()
-    .describe("Unified metrics contract that all platforms must satisfy"),
-  analyticsAvailable: zod
-    .boolean()
+export const GetFacebookAnalyticsHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
     .optional()
     .describe(
-      "Whether real analytics data is available (vs metadata-only or mock)",
+      "Active workspace. The API client sets it automatically from the stored workspace.",
     ),
-  watchTimeMinutes: zod.number().optional(),
-  thumbnailImpressions: zod.number().optional(),
-  thumbnailCtr: zod.number().optional(),
-  subscribersGained: zod.number().optional(),
-  subscribersLost: zod.number().optional(),
-  periodDays: zod.number().optional(),
 });
+
+export const GetFacebookAnalyticsResponse = zod
+  .object({
+    platform: zod.string(),
+    totalContent: zod.number().nullish(),
+    totalViews: zod.number().nullish(),
+    totalLikes: zod.number().nullish(),
+    totalComments: zod.number().nullish(),
+    totalShares: zod.number().nullish(),
+    averageEngagementRate: zod.number().nullish(),
+    followerCount: zod.number().nullish(),
+    growthRate: zod.number().nullish(),
+    topContent: zod
+      .array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          views: zod.number(),
+          likes: zod.number(),
+          engagementRate: zod.number().nullable(),
+          platform: zod.string(),
+        }),
+      )
+      .optional(),
+    normalized: zod
+      .object({
+        platform: zod.string(),
+        followers: zod.number().nullable(),
+        totalViews: zod.number().nullable(),
+        engagementRate: zod.number().nullable(),
+        reach: zod.number().nullable(),
+        impressions: zod.number().nullable(),
+        ctr: zod.number().nullable(),
+        watchTimeMinutes: zod.number().nullable(),
+        postsCount: zod.number().nullable(),
+        periodDays: zod.number(),
+        lastUpdated: zod.coerce.date(),
+      })
+      .optional()
+      .describe(
+        "Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).",
+      ),
+    analyticsAvailable: zod
+      .boolean()
+      .describe("Whether real analytics data is available"),
+    analyticsReason: zod.enum([
+      "ok",
+      "insufficient_scope",
+      "no_signal",
+      "upstream_error",
+    ]),
+    watchTimeMinutes: zod.number().nullish(),
+    thumbnailImpressions: zod.number().nullish(),
+    thumbnailCtr: zod.number().nullish(),
+    subscribersGained: zod.number().nullish(),
+    subscribersLost: zod.number().nullish(),
+    periodDays: zod.number().optional(),
+  })
+  .describe(
+    "When `analyticsReason` is `upstream_error` only `platform`, `analyticsAvailable` and `analyticsReason` are present.",
+  );
 
 /**
  * @summary Get aggregated summary across all platforms
  */
+export const GetDashboardSummaryHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetDashboardSummaryResponse = zod.object({
   totalPlatforms: zod.number(),
   connectedPlatforms: zod.number(),
-  totalFollowers: zod.number(),
-  totalContent: zod.number(),
-  totalViews: zod.number(),
-  totalEngagements: zod.number(),
-  averageEngagementRate: zod.number(),
+  totalFollowers: zod.number().nullable(),
+  totalContent: zod.number().nullable(),
+  totalViews: zod.number().nullable(),
+  totalEngagements: zod.number().nullable(),
+  averageEngagementRate: zod.number().nullable(),
   platformBreakdown: zod.array(
     zod.object({
       platform: zod.string(),
       connected: zod.boolean(),
-      followers: zod.number(),
-      content: zod.number(),
-      engagementRate: zod.number(),
-      totalViews: zod.number().optional(),
-      reach: zod.number().optional(),
-      impressions: zod.number().optional(),
-      watchTimeMinutes: zod.number().optional(),
-      analyticsAvailable: zod.boolean().optional(),
+      analyticsAvailable: zod.boolean(),
+      metrics: zod
+        .union([
+          zod
+            .object({
+              platform: zod.string(),
+              followers: zod.number().nullable(),
+              totalViews: zod.number().nullable(),
+              engagementRate: zod.number().nullable(),
+              reach: zod.number().nullable(),
+              impressions: zod.number().nullable(),
+              ctr: zod.number().nullable(),
+              watchTimeMinutes: zod.number().nullable(),
+              postsCount: zod.number().nullable(),
+              periodDays: zod.number(),
+              lastUpdated: zod.coerce.date(),
+            })
+            .describe(
+              "Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).",
+            ),
+          zod.null(),
+        ])
+        .describe(
+          "null when the platform is not connected in the workspace or the provider call failed",
+        ),
+      needsReconnect: zod
+        .boolean()
+        .optional()
+        .describe(
+          "true when an account is connected but its token can no longer be used; the user must reconnect",
+        ),
     }),
   ),
-  normalizedBreakdown: zod
-    .array(
-      zod
-        .object({
-          platform: zod.string(),
-          followers: zod.number(),
-          totalViews: zod.number(),
-          engagementRate: zod.number(),
-          reach: zod.number(),
-          impressions: zod.number(),
-          ctr: zod.number(),
-          watchTimeMinutes: zod.number(),
-          postsCount: zod.number(),
-          periodDays: zod.number(),
-          lastUpdated: zod.coerce.date(),
-        })
-        .describe("Unified metrics contract that all platforms must satisfy"),
-    )
-    .optional()
-    .describe("Unified normalized metrics across all platforms"),
   lastSyncAt: zod.coerce.date().optional(),
 });
 
@@ -570,6 +954,15 @@ export const ListRecentMetadataQueryParams = zod.object({
   limit: zod.coerce.number().default(listRecentMetadataQueryLimitDefault),
 });
 
+export const ListRecentMetadataHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ListRecentMetadataResponse = zod.object({
   items: zod.array(
     zod.object({
@@ -578,10 +971,13 @@ export const ListRecentMetadataResponse = zod.object({
       contentType: zod.string(),
       contentId: zod.string(),
       title: zod.string().optional(),
-      views: zod.number(),
-      likes: zod.number(),
-      comments: zod.number(),
-      shares: zod.number().optional(),
+      views: zod.number().nullable(),
+      likes: zod.number().nullable(),
+      comments: zod.number().nullable(),
+      shares: zod.number().nullish(),
+      impressions: zod.number().nullish(),
+      reach: zod.number().nullish(),
+      engagementRate: zod.number().nullish(),
       collectedAt: zod.coerce.date(),
     }),
   ),
@@ -591,32 +987,79 @@ export const ListRecentMetadataResponse = zod.object({
 /**
  * @summary Get engagement trends over time per platform
  */
+export const GetEngagementTrendsHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const GetEngagementTrendsResponse = zod.object({
   period: zod.string(),
   dataPoints: zod.array(
     zod.object({
       date: zod.string(),
-      youtube: zod.number(),
-      instagram: zod.number(),
-      facebook: zod.number(),
+      youtube: zod.number().nullable(),
+      instagram: zod.number().nullable(),
+      facebook: zod.number().nullable(),
+      tiktok: zod.number().nullable(),
+      twitter: zod.number().nullable(),
     }),
   ),
 });
 
 /**
- * @summary Trigger a sync of all connected platforms metadata
+ * @summary Trigger a sync of connected platforms metadata (editor role)
  */
-export const SyncAllMetadataResponse = zod.object({
-  success: zod.boolean(),
-  message: zod.string(),
-  platformsSynced: zod.array(zod.string()),
-  syncedAt: zod.coerce.date().optional(),
+export const SyncAllMetadataHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
 });
+
+export const SyncAllMetadataBody = zod.object({
+  platforms: zod
+    .array(zod.string())
+    .optional()
+    .describe("Defaults to youtube, instagram and facebook"),
+});
+
+export const SyncAllMetadataResponse = zod
+  .object({
+    jobId: zod.string().optional(),
+    results: zod
+      .array(
+        zod.object({
+          platform: zod.string(),
+          status: zod.enum(["synced", "not_connected", "failed"]),
+          inserted: zod.number(),
+          error: zod.string().optional(),
+        }),
+      )
+      .optional(),
+  })
+  .describe(
+    "202 carries `jobId` (queued); 200 carries `results` (ran inline).",
+  );
 
 /**
  * Accepts a URL from YouTube, TikTok, Instagram, Facebook, or X/Twitter and returns normalized metadata
  * @summary Fetch metadata from any social media URL
  */
+export const FetchMetadataFromUrlHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const FetchMetadataFromUrlBody = zod.object({
   url: zod.string().describe("URL of the social media post or video"),
 });
@@ -649,6 +1092,15 @@ export const ListFetchHistoryQueryParams = zod.object({
   offset: zod.coerce.number().default(listFetchHistoryQueryOffsetDefault),
 });
 
+export const ListFetchHistoryHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
 export const ListFetchHistoryResponse = zod.object({
   items: zod.array(
     zod.object({
@@ -669,4 +1121,226 @@ export const ListFetchHistoryResponse = zod.object({
   total: zod.number(),
   limit: zod.number(),
   offset: zod.number(),
+});
+
+/**
+ * Only platforms connected in the active workspace are compared; the others are listed in `notConnected`.
+ * @summary Compare collected metrics across platforms
+ */
+export const GetComparatorQueryParams = zod.object({
+  platforms: zod.coerce.string().describe("Comma-separated platform list"),
+  startDate: zod.date().optional(),
+  endDate: zod.date().optional(),
+});
+
+export const GetComparatorHeader = zod.object({
+  "X-Workspace-Id": zod
+    .string()
+    .optional()
+    .describe(
+      "Active workspace. The API client sets it automatically from the stored workspace.",
+    ),
+});
+
+export const GetComparatorResponse = zod.object({
+  comparison: zod.array(
+    zod.object({
+      platform: zod.string(),
+      period: zod.object({
+        startDate: zod.string(),
+        endDate: zod.string(),
+        days: zod.number(),
+      }),
+      summary: zod.object({
+        totalViews: zod.number().nullable(),
+        totalLikes: zod.number().nullable(),
+        totalComments: zod.number().nullable(),
+        totalShares: zod.number().nullable(),
+        avgEngagementRate: zod.number().nullable(),
+        followers: zod
+          .number()
+          .nullable()
+          .describe("Not tracked in collected metadata; null means unknown"),
+        growthRate: zod
+          .number()
+          .nullable()
+          .describe("Not tracked in collected metadata; null means unknown"),
+      }),
+      dataPoints: zod.array(
+        zod.object({
+          date: zod.string(),
+          views: zod.number().nullable(),
+          likes: zod.number().nullable(),
+          comments: zod.number().nullable(),
+          shares: zod.number().nullable(),
+          engagementRate: zod.number().nullable(),
+        }),
+      ),
+    }),
+  ),
+  notConnected: zod
+    .array(zod.string())
+    .describe("Requested platforms that are not connected in the workspace"),
+  availablePlatforms: zod
+    .array(zod.string())
+    .describe("Platforms connected in the workspace"),
+});
+
+/**
+ * @summary List the workspaces of the current user
+ */
+export const ListWorkspacesResponse = zod.object({
+  workspaces: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      role: zod.enum(["owner", "editor", "viewer"]),
+    }),
+  ),
+});
+
+/**
+ * @summary Create a workspace (the caller becomes owner)
+ */
+export const createWorkspaceBodyNameMax = 80;
+
+export const CreateWorkspaceBody = zod.object({
+  name: zod.string().min(1).max(createWorkspaceBodyNameMax),
+});
+
+/**
+ * @summary Rename a workspace (owner only)
+ */
+export const RenameWorkspaceParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const renameWorkspaceBodyNameMax = 80;
+
+export const RenameWorkspaceBody = zod.object({
+  name: zod.string().min(1).max(renameWorkspaceBodyNameMax),
+});
+
+export const RenameWorkspaceResponse = zod.object({
+  workspace: zod.object({
+    id: zod.string(),
+    name: zod.string(),
+    role: zod.enum(["owner", "editor", "viewer"]),
+  }),
+});
+
+/**
+ * @summary Delete a workspace (owner only)
+ */
+export const DeleteWorkspaceParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
+ * @summary List members of a workspace
+ */
+export const ListWorkspaceMembersParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListWorkspaceMembersResponse = zod.object({
+  members: zod.array(
+    zod.object({
+      userId: zod.string(),
+      nome: zod.string(),
+      email: zod.string(),
+      role: zod.enum(["owner", "editor", "viewer"]),
+      joinedAt: zod.coerce.date(),
+    }),
+  ),
+});
+
+/**
+ * @summary Change a member's role (owner only)
+ */
+export const UpdateWorkspaceMemberRoleParams = zod.object({
+  id: zod.coerce.string(),
+  userId: zod.coerce.string(),
+});
+
+export const UpdateWorkspaceMemberRoleBody = zod.object({
+  role: zod.enum(["owner", "editor", "viewer"]),
+});
+
+export const UpdateWorkspaceMemberRoleResponse = zod.object({
+  member: zod.object({
+    userId: zod.string(),
+    role: zod.enum(["owner", "editor", "viewer"]),
+  }),
+});
+
+/**
+ * @summary Remove a member, or leave the workspace when userId is the caller
+ */
+export const RemoveWorkspaceMemberParams = zod.object({
+  id: zod.coerce.string(),
+  userId: zod.coerce.string(),
+});
+
+/**
+ * @summary Create an invite link (owner only)
+ */
+export const CreateWorkspaceInviteParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CreateWorkspaceInviteBody = zod.object({
+  role: zod.enum(["editor", "viewer"]),
+});
+
+/**
+ * @summary List pending invites (owner only)
+ */
+export const ListWorkspaceInvitesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListWorkspaceInvitesResponse = zod.object({
+  invites: zod.array(
+    zod.object({
+      id: zod.string(),
+      role: zod.enum(["editor", "viewer"]),
+      expiresAt: zod.coerce.date(),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+});
+
+/**
+ * @summary Revoke an invite (owner only)
+ */
+export const RevokeWorkspaceInviteParams = zod.object({
+  id: zod.coerce.string(),
+  inviteId: zod.coerce.string(),
+});
+
+/**
+ * @summary Preview an invite (public)
+ */
+export const PreviewInviteParams = zod.object({
+  token: zod.coerce.string(),
+});
+
+export const PreviewInviteResponse = zod.object({
+  workspaceName: zod.string(),
+  role: zod.enum(["editor", "viewer"]),
+  expiresAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Accept an invite as the current user
+ */
+export const AcceptInviteParams = zod.object({
+  token: zod.coerce.string(),
+});
+
+export const AcceptInviteResponse = zod.object({
+  workspaceId: zod.string(),
+  role: zod.enum(["owner", "editor", "viewer"]),
+  alreadyMember: zod.boolean(),
 });

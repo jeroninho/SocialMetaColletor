@@ -9,6 +9,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate, ConnectPlatform, NeedsReconnect, isNotConnected, isNeedsReconnect, needsReconnectReason } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Video, ThumbsUp, MessageCircle, TrendingUp, Clock, MousePointerClick, UserPlus, UserMinus, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import {
@@ -20,15 +21,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString();
 }
 
-export default function YouTubePage() {
-  const { data: channel, isLoading: loadingChannel } = useGetYoutubeChannel({
+function YouTubeContent() {
+  const { data: channel, isLoading: loadingChannel, error: primaryError } = useGetYoutubeChannel({
     query: { queryKey: getGetYoutubeChannelQueryKey() },
   });
   const { data: videosData, isLoading: loadingVideos } = useListYoutubeVideos(
@@ -43,11 +44,14 @@ export default function YouTubePage() {
 
   const analyticsAvailable = channel?.analyticsAvailable ?? analytics?.analyticsAvailable ?? false;
   const periodDays = channel?.periodDays ?? analytics?.periodDays ?? 28;
-  const watchTimeMinutes = channel?.watchTimeMinutes ?? analytics?.watchTimeMinutes ?? 0;
-  const thumbnailImpressions = channel?.thumbnailImpressions ?? analytics?.thumbnailImpressions ?? 0;
-  const thumbnailCtr = channel?.thumbnailCtr ?? analytics?.thumbnailCtr ?? 0;
-  const subscribersGained = channel?.subscribersGained ?? analytics?.subscribersGained ?? 0;
-  const subscribersLost = channel?.subscribersLost ?? analytics?.subscribersLost ?? 0;
+  const watchTimeMinutes = channel?.watchTimeMinutes ?? analytics?.watchTimeMinutes ?? null;
+  const thumbnailImpressions = channel?.thumbnailImpressions ?? analytics?.thumbnailImpressions ?? null;
+  const thumbnailCtr = channel?.thumbnailCtr ?? analytics?.thumbnailCtr ?? null;
+  const subscribersGained = channel?.subscribersGained ?? analytics?.subscribersGained ?? null;
+  const subscribersLost = channel?.subscribersLost ?? analytics?.subscribersLost ?? null;
+
+  if (isNotConnected(primaryError)) return <ConnectPlatform platform="youtube" />;
+  if (isNeedsReconnect(primaryError)) return <NeedsReconnect platform="youtube" reason={needsReconnectReason(primaryError)} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -56,7 +60,7 @@ export default function YouTubePage() {
           <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
           <span>
             YouTube Analytics não está disponível. Reconecte sua conta YouTube para conceder o escopo
-            <code className="mx-1 px-1.5 py-0.5 rounded bg-amber-500/20 font-mono text-xs">yt-analytics.readonly</code>
+            <code className="mx-1 px-1.5 py-0.5 rounded bg-muted font-mono text-xs">yt-analytics.readonly</code>
             e ver métricas reais (Watch Time, CTR, Impressões etc.).
           </span>
         </div>
@@ -106,7 +110,7 @@ export default function YouTubePage() {
           { label: "Avg Engagement", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
           {
             label: `Watch Time (${periodDays}d)`,
-            value: analyticsAvailable ? `${fmt(watchTimeMinutes)} min` : "—",
+            value: analyticsAvailable && watchTimeMinutes != null ? `${fmt(watchTimeMinutes)} min` : "—",
             icon: Clock,
           },
           {
@@ -116,7 +120,7 @@ export default function YouTubePage() {
           },
           {
             label: `Thumbnail CTR (${periodDays}d)`,
-            value: analyticsAvailable ? `${(thumbnailCtr * 100).toFixed(2)}%` : "—",
+            value: analyticsAvailable && thumbnailCtr != null ? `${(thumbnailCtr * 100).toFixed(2)}%` : "—",
             icon: MousePointerClick,
           },
           {
@@ -183,5 +187,13 @@ export default function YouTubePage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function YouTubePage() {
+  return (
+    <PlatformGate platform="youtube">
+      <YouTubeContent />
+    </PlatformGate>
   );
 }

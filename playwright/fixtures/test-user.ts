@@ -7,9 +7,14 @@ export interface TestUser {
   senha: string;
 }
 
-export function makeTestUser(suffix: string | number = Date.now()): TestUser {
+/** Default suffix: time plus a random part, so parallel workers never collide. */
+function uniqueSuffix(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function makeTestUser(suffix: string | number = uniqueSuffix()): TestUser {
   return {
-    email: `e2e+${suffix}@playwright.test`,
+    email: `e2e+${suffix}@example.test`,
     nome: `Playwright User ${suffix}`,
     senha: "playwright-pw-1234",
   };

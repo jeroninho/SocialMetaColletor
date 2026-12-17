@@ -50,7 +50,7 @@ export function ArticleDetailPage({ articleId }: { articleId: string }) {
 
       <article
         className="prose prose-sm max-w-none text-foreground"
-        style={{ fontFamily: "var(--app-font-body, 'Inter', sans-serif)" }}
+        style={{ fontFamily: "var(--app-font-sans)" }}
       >
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}

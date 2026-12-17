@@ -1,16 +1,21 @@
 import { Router } from "express";
-import { eq, sql } from "drizzle-orm";
-import { db, tokensTable } from "@workspace/db";
+import { and, eq, sql } from "drizzle-orm";
+import { db, tokensTable, type Token } from "@workspace/db";
 import {
   ConnectYoutubeBody,
   ConnectInstagramBody,
   ConnectFacebookBody,
   DisconnectPlatformParams,
 } from "@workspace/api-zod";
-import { encryptToken } from "../utils/crypto.js";
+import { encryptToken, tryDecrypt } from "../utils/crypto.js";
+import { HttpError } from "../utils/http.js";
+import { revokeGoogleToken } from "../services/refreshers/google.js";
+import { configuredPlatforms } from "../services/oauthCredentials.js";
 import { YOUTUBE_ANALYTICS_SCOPE } from "../services/YouTubeProvider.js";
-import { cacheDelByPattern } from "../services/RedisClient.js";
-import { authMiddleware, adminMiddleware } from "../middleware/auth.js";
+import { cacheDelByPattern, providerMetricsPrefix, wsKey } from "../services/RedisClient.js";
+import { workspaceContext, requireRole } from "../middleware/workspace.js";
+import { listWorkspaceTokens } from "../services/workspaceData.js";
+import { getRefresher } from "../services/tokenLifecycle.js";
 
 const REQUIRED_SCOPES: Record<string, string[]> = {
   youtube: [YOUTUBE_ANALYTICS_SCOPE],
@@ -33,16 +38,27 @@ function safeEncrypt(token: string): string {
   }
 }
 
+/** Drops every cached value derived from a platform's token inside one workspace (never other workspaces). */
+async function invalidatePlatformCache(workspaceId: string, platform: string): Promise<void> {
+  await Promise.all([
+    cacheDelByPattern(wsKey(workspaceId, `${platform}:`)),
+    cacheDelByPattern(wsKey(workspaceId, providerMetricsPrefix(platform))),
+    cacheDelByPattern(wsKey(workspaceId, "dashboard:")),
+    cacheDelByPattern(wsKey(workspaceId, "comparator:")),
+  ]);
+}
+
 async function upsertConnectToken(
+  workspaceId: string,
   platform: string,
   accountName: string,
   encryptedToken: string,
 ): Promise<void> {
   await db
     .insert(tokensTable)
-    .values({ platform, accountName, accessToken: encryptedToken, connected: true })
+    .values({ workspaceId, platform, accountName, accessToken: encryptedToken, connected: true })
     .onConflictDoUpdate({
-      target: tokensTable.platform,
+      target: [tokensTable.workspaceId, tokensTable.platform],
       set: {
         accountName,
         accessToken: encryptedToken,
@@ -50,6 +66,10 @@ async function upsertConnectToken(
         expiresAt: null,
         connected: true,
         scope: null,
+        // A fresh connect always heals the connection (spec 5.7).
+        status: "active",
+        statusReason: null,
+        refreshFailures: 0,
         connectedAt: sql`now()`,
         updatedAt: sql`now()`,
       },
@@ -141,38 +161,55 @@ function isValidationError(err: unknown): err is { status: number; message: stri
   );
 }
 
-router.get("/auth/status", adminMiddleware, async (req, res) => {
-  try {
-    const tokens = await db
-      .select()
-      .from(tokensTable)
-      .where(eq(tokensTable.connected, true));
+const STATUS_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter", "ga4", "threads"] as const;
 
-    const statusMap: Record<string, {
-      connected: boolean;
-      accountName?: string;
-      connectedAt?: Date;
-      expiresAt?: Date | null;
-      needsReconnect?: boolean;
-      missingScopes?: string[];
-    }> = {
-      youtube: { connected: false },
-      instagram: { connected: false },
-      facebook: { connected: false },
-      tiktok: { connected: false },
-      twitter: { connected: false },
-      ga4: { connected: false },
-      threads: { connected: false },
-    };
+type PlatformAuthStatus = {
+  connected: boolean;
+  configured: boolean;
+  status: "active" | "needs_reconnect" | null;
+  statusReason: string | null;
+  accountName?: string;
+  connectedAt?: Date;
+  expiresAt?: Date | null;
+  needsReconnect?: boolean;
+  missingScopes?: string[];
+};
+
+router.get("/auth/status", workspaceContext, async (req, res) => {
+  try {
+    const [tokens, configured] = await Promise.all([
+      listWorkspaceTokens(req.workspace!.id).then((rows) => rows.filter((t) => t.connected)),
+      configuredPlatforms(STATUS_PLATFORMS),
+    ]);
+
+    const statusMap: Record<string, PlatformAuthStatus> = {};
+    for (const p of STATUS_PLATFORMS) {
+      statusMap[p] = { connected: false, configured: configured[p] ?? false, status: null, statusReason: null };
+    }
 
     for (const token of tokens) {
       const missingScopes = computeMissingScopes(token.platform, token.scope);
+      // Effective status, no network: an expired token on a platform with no
+      // refresher can never be renewed, so it needs a reconnect even if no
+      // data route has read (and persisted) it yet.
+      const expiredWithoutRefresher =
+        token.status !== "needs_reconnect" &&
+        !!token.expiresAt &&
+        token.expiresAt.getTime() < Date.now() &&
+        !getRefresher(token.platform);
+      const status = token.status === "needs_reconnect" || expiredWithoutRefresher ? "needs_reconnect" : "active";
+      const statusReason = status === "needs_reconnect"
+        ? (expiredWithoutRefresher ? "expired" : token.statusReason ?? "expired")
+        : missingScopes.length > 0 ? "scope_missing" : null;
       statusMap[token.platform] = {
         connected: token.connected,
+        configured: configured[token.platform] ?? false,
+        status,
+        statusReason,
         accountName: token.accountName,
         connectedAt: token.connectedAt,
         expiresAt: token.expiresAt,
-        needsReconnect: missingScopes.length > 0,
+        needsReconnect: status === "needs_reconnect" || missingScopes.length > 0,
         missingScopes,
       };
     }
@@ -184,7 +221,7 @@ router.get("/auth/status", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/youtube/connect", adminMiddleware, async (req, res) => {
+router.post("/auth/youtube/connect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = ConnectYoutubeBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -207,7 +244,8 @@ router.post("/auth/youtube/connect", adminMiddleware, async (req, res) => {
   try {
     const encryptedToken = safeEncrypt(accessToken);
 
-    await upsertConnectToken("youtube", accountName, encryptedToken);
+    await upsertConnectToken(req.workspace!.id, "youtube", accountName, encryptedToken);
+    await invalidatePlatformCache(req.workspace!.id, "youtube");
 
     res.json({ success: true, platform: "youtube", accountName });
   } catch (err) {
@@ -216,7 +254,7 @@ router.post("/auth/youtube/connect", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/instagram/connect", adminMiddleware, async (req, res) => {
+router.post("/auth/instagram/connect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = ConnectInstagramBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -239,7 +277,8 @@ router.post("/auth/instagram/connect", adminMiddleware, async (req, res) => {
   try {
     const encryptedToken = safeEncrypt(accessToken);
 
-    await upsertConnectToken("instagram", accountName, encryptedToken);
+    await upsertConnectToken(req.workspace!.id, "instagram", accountName, encryptedToken);
+    await invalidatePlatformCache(req.workspace!.id, "instagram");
 
     res.json({ success: true, platform: "instagram", accountName });
   } catch (err) {
@@ -248,7 +287,7 @@ router.post("/auth/instagram/connect", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/facebook/connect", adminMiddleware, async (req, res) => {
+router.post("/auth/facebook/connect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = ConnectFacebookBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -271,7 +310,8 @@ router.post("/auth/facebook/connect", adminMiddleware, async (req, res) => {
   try {
     const encryptedToken = safeEncrypt(accessToken);
 
-    await upsertConnectToken("facebook", accountName, encryptedToken);
+    await upsertConnectToken(req.workspace!.id, "facebook", accountName, encryptedToken);
+    await invalidatePlatformCache(req.workspace!.id, "facebook");
 
     res.json({ success: true, platform: "facebook", accountName });
   } catch (err) {
@@ -280,7 +320,52 @@ router.post("/auth/facebook/connect", adminMiddleware, async (req, res) => {
   }
 });
 
-router.post("/auth/:platform/disconnect", adminMiddleware, async (req, res) => {
+/** YouTube and GA4 share one Google grant: revoking it ends both (spec 5.7). */
+const GOOGLE_SIBLING: Record<string, string> = { youtube: "ga4", ga4: "youtube" };
+
+/**
+ * Revokes the Google grant of a deleted row unless the sibling platform is
+ * still connected in the same workspace. Never throws: a failed revoke is
+ * logged (without the token) and the disconnect goes on.
+ */
+async function revokeIfLastGoogleConnection(
+  log: { warn: (obj: object, msg: string) => void },
+  workspaceId: string,
+  row: Token,
+): Promise<boolean> {
+  const sibling = GOOGLE_SIBLING[row.platform];
+  if (!sibling) return false;
+  const logCtx = { platform: row.platform, workspaceId };
+  try {
+    const [siblingRow] = await db
+      .select({ id: tokensTable.id })
+      .from(tokensTable)
+      .where(and(
+        eq(tokensTable.workspaceId, workspaceId),
+        eq(tokensTable.platform, sibling),
+        eq(tokensTable.connected, true),
+      ))
+      .limit(1);
+    if (siblingRow) return false;
+
+    // Strict decryption (legacy plaintext rows are used as is): never send ciphertext to Google.
+    const token = tryDecrypt(row.refreshToken || row.accessToken);
+    if (token === null) {
+      log.warn({ ...logCtx, reason: "decrypt_failed" }, "Google revoke skipped: stored token cannot be decrypted (check TOKEN_SECRET)");
+      return false;
+    }
+    if (!token) return false;
+    await revokeGoogleToken(token);
+    return true;
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : undefined;
+    const reason = err instanceof Error && err.name === "AbortError" ? "timeout" : err instanceof Error ? err.name : "unknown";
+    log.warn({ ...logCtx, status, reason }, "Google revoke failed; disconnect continues");
+    return false;
+  }
+}
+
+router.post("/auth/:platform/disconnect", workspaceContext, requireRole("editor"), async (req, res) => {
   const parsed = DisconnectPlatformParams.safeParse(req.params);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid platform" });
@@ -289,13 +374,16 @@ router.post("/auth/:platform/disconnect", adminMiddleware, async (req, res) => {
   const { platform } = parsed.data;
 
   try {
-    await db.delete(tokensTable).where(eq(tokensTable.platform, platform));
-    await Promise.all([
-      cacheDelByPattern(`${platform}:`),
-      cacheDelByPattern("dashboard:"),
-      cacheDelByPattern("comparator:"),
-    ]);
-    res.json({ success: true, message: `${platform} disconnected successfully` });
+    const workspaceId = req.workspace!.id;
+    const deleted = await db
+      .delete(tokensTable)
+      .where(and(eq(tokensTable.workspaceId, workspaceId), eq(tokensTable.platform, platform)))
+      .returning();
+    await invalidatePlatformCache(workspaceId, platform);
+    // Works with any status: the row is gone before the (best-effort) revoke.
+    const row = deleted[0];
+    const revoked = row ? await revokeIfLastGoogleConnection(req.log, workspaceId, row) : false;
+    res.json({ success: true, message: `${platform} disconnected successfully`, revoked });
   } catch (err) {
     req.log.error({ err }, "Error disconnecting platform");
     res.status(500).json({ error: "Internal server error" });

@@ -235,7 +235,7 @@ function PlatformForm({ platform, cred, callbackUrl, onSaved }: PlatformFormProp
             <div className="text-left">
               <p className="text-sm font-medium">{meta.label}</p>
               {cred?.clientIdPreview && (
-                <p className="text-xs text-muted-foreground font-mono">{cred.clientIdPreview}</p>
+                <p className="text-xs text-muted-foreground">{cred.clientIdPreview}</p>
               )}
             </div>
           </div>
@@ -346,10 +346,10 @@ export function OAuthCredentialsSetup() {
       <CardHeader>
         <CardTitle className="text-base flex items-center gap-2">
           <KeyRound className="w-4 h-4" />
-          Credenciais OAuth 2.0
+          Credenciais OAuth 2.0 do app (todas as contas)
         </CardTitle>
         <CardDescription>
-          Adicione suas próprias credenciais de cada plataforma para que o app possa conectar contas reais. Você cria o app no portal de desenvolvedor de cada serviço, copia Client ID e Client Secret, e cola aqui.
+          Configuração global, visível só para o administrador do app: estas credenciais valem para todos os usuários e workspaces. Você cria o app no portal de desenvolvedor de cada serviço, copia Client ID e Client Secret, e cola aqui.
         </CardDescription>
       </CardHeader>
       <CardContent>

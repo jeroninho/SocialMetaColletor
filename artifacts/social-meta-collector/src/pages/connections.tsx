@@ -20,7 +20,6 @@ import {
   BarChart3,
   AtSign,
   Info,
-  Settings,
   ChevronDown,
   ChevronUp,
   Sparkles,
@@ -29,7 +28,20 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { OAuthCredentialsSetup } from "@/components/oauth-credentials-setup";
-import { getToken } from "@/context/auth";
+import { useWorkspace } from "@/context/workspace";
+import { useAuth } from "@/context/auth";
+import { startConnect, platformConnectionMessage } from "@/components/connect-platform";
+import { connectionMessage, GENERIC_NETWORK } from "@/lib/connection-messages";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { authFetch, getApiUrl } from "@/lib/api-url";
 import {
   Tooltip,
@@ -37,22 +49,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-
-async function fetchConnectNonce(): Promise<string | null> {
-  const token = getToken();
-  if (!token) return null;
-  try {
-    const res = await fetch("/api/auth/connect-nonce", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { nonce?: string };
-    return data.nonce ?? null;
-  } catch {
-    return null;
-  }
-}
 
 type ConnectablePlatform =
   | "youtube"
@@ -80,6 +76,8 @@ interface PlatformDef {
   label: string;
   icon: React.ReactNode;
   brandColor: string;
+  /** Marca preta: o ícone usa a tinta do tema e o cartão conectado ganha contorno no escuro. */
+  neutralInk?: boolean;
   description: string;
   isNew?: boolean;
 }
@@ -119,6 +117,7 @@ const CONNECTABLE_PLATFORMS: PlatformDef[] = [
     label: "TikTok",
     icon: <Music className="w-6 h-6" />,
     brandColor: "#000000",
+    neutralInk: true,
     description: "Perfil, vídeos e analytics da conta TikTok.",
   },
   {
@@ -141,6 +140,7 @@ const CONNECTABLE_PLATFORMS: PlatformDef[] = [
     label: "Threads",
     icon: <AtSign className="w-6 h-6" />,
     brandColor: "#000000",
+    neutralInk: true,
     description: "Posts, replies e insights do Threads.",
     isNew: true,
   },
@@ -170,28 +170,47 @@ interface PlatformStatus {
   expiresAt?: string | null;
   needsReconnect?: boolean;
   missingScopes?: string[];
+  configured?: boolean;
+  status?: "active" | "needs_reconnect" | null;
+  statusReason?: string | null;
 }
+
+/** YouTube and GA4 share one Google login: disconnecting one keeps the access for the other. */
+const GOOGLE_SIBLING: Partial<Record<ConnectablePlatform, ConnectablePlatform>> = {
+  youtube: "ga4",
+  ga4: "youtube",
+};
 
 interface CardPlatformProps {
   def: PlatformDef;
   status: PlatformStatus | undefined;
+  /** True when the other Google network of the pair (youtube/ga4) is also connected. */
+  siblingConnected: boolean;
+  isAppAdmin: boolean;
+  onOpenConfig: () => void;
   onChanged: () => void;
 }
 
-function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
+function ConnectableCard({ def, status, siblingConnected, isAppAdmin, onOpenConfig, onChanged }: CardPlatformProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { can } = useWorkspace();
+  const canEdit = can("editor");
   const [busy, setBusy] = useState<"connect" | "disconnect" | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
+  // The server reports the effective status (expiry included): never computed here.
   const connected = !!status?.connected;
-  const isExpired = status?.expiresAt ? new Date(status.expiresAt) < new Date() : false;
-  const needsReconnect = connected && !isExpired && !!status?.needsReconnect;
-  const validConnection = connected && !isExpired && !needsReconnect;
+  const notConfigured = !connected && status?.configured === false;
+  const needsReconnect =
+    connected && (status?.status === "needs_reconnect" || status?.statusReason === "scope_missing");
+  const validConnection = connected && !needsReconnect;
+  const googleSibling = GOOGLE_SIBLING[def.key] !== undefined;
 
   const handleConnect = async () => {
     setBusy("connect");
-    const nonce = await fetchConnectNonce();
-    if (!nonce) {
+    const started = await startConnect(def.key);
+    if (!started) {
       toast({
         title: "Erro",
         description: "Não foi possível iniciar a conexão. Verifique se você está autenticado.",
@@ -200,10 +219,10 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
       setBusy(null);
       return;
     }
-    window.location.href = `/api/auth/${def.key}/connect?nonce=${encodeURIComponent(nonce)}`;
   };
 
   const handleDisconnect = async () => {
+    setConfirmOpen(false);
     setBusy("disconnect");
     try {
       const res = await authFetch(`${getApiUrl()}auth/${def.key}/disconnect`, { method: "POST" });
@@ -227,15 +246,15 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
 
   return (
     <Card
-      className="relative flex flex-col items-center text-center p-4 pt-5 transition-all hover:shadow-md min-h-[200px]"
+      className={`relative flex flex-col items-center text-center p-4 pt-5 transition-all hover:shadow-md min-h-[200px] ${
+        validConnection && def.neutralInk ? "bg-black border-black dark:border-white/30" : ""
+      }`}
       data-testid={`card-platform-${def.key}`}
       style={
         validConnection
-          ? {
-              backgroundColor: def.brandColor,
-              borderColor: def.brandColor,
-              color: "white",
-            }
+          ? def.neutralInk
+            ? { color: "white" }
+            : { backgroundColor: def.brandColor, borderColor: def.brandColor, color: "white" }
           : undefined
       }
     >
@@ -268,32 +287,14 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
         </Badge>
       )}
 
-      {/* Settings icon top-right when connected */}
-      {validConnection && (
-        <button
-          type="button"
-          onClick={handleDisconnect}
-          disabled={busy === "disconnect"}
-          className="absolute top-2 right-2 rounded-full p-1 text-white/80 hover:text-white hover:bg-white/10"
-          aria-label="Desconectar"
-          title="Desconectar"
-        >
-          {busy === "disconnect" ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Settings className="w-3.5 h-3.5" />
-          )}
-        </button>
-      )}
-
       {/* Icon */}
       <div
         className={`w-12 h-12 rounded-full flex items-center justify-center mb-2 ${
-          validConnection ? "bg-white/15 text-white" : ""
+          validConnection ? "bg-white/15 text-white" : def.neutralInk ? "text-foreground" : ""
         }`}
         style={
           !validConnection
-            ? { backgroundColor: `${def.brandColor}15`, color: def.brandColor }
+            ? { backgroundColor: `${def.brandColor}15`, ...(def.neutralInk ? {} : { color: def.brandColor }) }
             : undefined
         }
       >
@@ -317,44 +318,99 @@ function ConnectableCard({ def, status, onChanged }: CardPlatformProps) {
               data-testid={`badge-${def.key}-status`}
             >
               <CheckCircle className="w-3 h-3" />
-              CONECTADO
+              Conectado
             </Badge>
           </>
         ) : (
           <>
             <p className="text-sm font-medium mt-1">{def.label}</p>
             {needsReconnect && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" /> Reconexão necessária
+              <p
+                className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 flex items-start gap-1 text-left"
+                data-testid={`text-reconnect-${def.key}`}
+              >
+                <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
+                <span>{platformConnectionMessage(def.key, status?.statusReason)}</span>
               </p>
             )}
-            {connected && isExpired && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" /> Token expirado
+            {notConfigured && (
+              <p className="text-[11px] text-muted-foreground mt-1" data-testid={`text-unavailable-${def.key}`}>
+                Rede ainda não disponível
               </p>
+            )}
+            {notConfigured && isAppAdmin && (
+              <button
+                type="button"
+                onClick={onOpenConfig}
+                className="text-[11px] font-medium text-primary underline-offset-2 hover:underline mt-1"
+                data-testid={`link-config-${def.key}`}
+              >
+                Configuração do app
+              </button>
             )}
           </>
         )}
       </div>
 
-      {/* Action button */}
-      {!validConnection && (
-        <Button
-          size="sm"
-          className="mt-3 w-full font-semibold"
-          onClick={handleConnect}
-          disabled={busy === "connect"}
-          data-testid={`button-connect-${def.key}`}
-        >
-          {busy === "connect" ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : needsReconnect || isExpired ? (
-            "Reconectar"
-          ) : (
-            "Conectar"
+      {/* Actions */}
+      {canEdit && !notConfigured && (
+        <div className="mt-3 w-full flex flex-col gap-2">
+          {!validConnection && (
+            <Button
+              size="sm"
+              className="w-full rounded-full font-semibold"
+              onClick={handleConnect}
+              disabled={busy === "connect"}
+              data-testid={`button-connect-${def.key}`}
+            >
+              {busy === "connect" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : needsReconnect ? (
+                "Reconectar"
+              ) : (
+                "Conectar"
+              )}
+            </Button>
           )}
-        </Button>
+          {connected && (
+            <Button
+              size="sm"
+              variant={validConnection ? "secondary" : "outline"}
+              className={`w-full rounded-full font-semibold ${
+                validConnection ? "bg-white/20 text-white hover:bg-white/30 border-0" : ""
+              }`}
+              onClick={() => setConfirmOpen(true)}
+              disabled={busy === "disconnect"}
+              data-testid={`button-disconnect-${def.key}`}
+            >
+              {busy === "disconnect" ? <Loader2 className="w-4 h-4 animate-spin" aria-label="Desconectando" /> : "Desconectar"}
+            </Button>
+          )}
+        </div>
       )}
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desconectar {def.label}?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                {status?.accountName && <p>Conta: {status.accountName}</p>}
+                <p>Os dados coletados continuam salvos, mas novas coletas param até você conectar de novo.</p>
+                {googleSibling && siblingConnected && (
+                  <p>O acesso no Google continua ativo para a outra conexão do Google (YouTube / Google Analytics).</p>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDisconnect} data-testid={`button-confirm-disconnect-${def.key}`}>
+              Desconectar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
@@ -413,6 +469,10 @@ function ComingSoonCard({ def }: { def: ComingSoonDef }) {
 }
 
 export default function Connections() {
+  // The OAuth app credentials are global (all accounts and workspaces) and the
+  // /oauth-credentials API is admin-only: only the app admin sees this panel.
+  const { user } = useAuth();
+  const isAppAdmin = user?.role === "admin";
   const queryClient = useQueryClient();
   const { data: authStatus, isLoading } = useGetAuthStatus({
     query: { queryKey: getGetAuthStatusQueryKey() },
@@ -426,24 +486,29 @@ export default function Connections() {
     if (notifiedRef.current) return;
     const params = new URLSearchParams(search);
     const status = params.get("oauth_status");
-    const platform = params.get("platform");
-    const message = params.get("message");
+    const rawPlatform = params.get("platform");
+    // Only known platforms are named: the URL param is never echoed (no toast spoofing).
+    const platform = rawPlatform && Object.prototype.hasOwnProperty.call(PLATFORM_LABELS, rawPlatform) ? rawPlatform : null;
+    const reason = params.get("reason");
 
-    if (!status || !platform) return;
+    if (status !== "success" && status !== "error") return;
+    if (status === "success" && !rawPlatform) return;
     notifiedRef.current = true;
 
-    const platformLabel = PLATFORM_LABELS[platform] ?? platform;
+    const platformLabel = platform ? PLATFORM_LABELS[platform] : GENERIC_NETWORK;
 
     if (status === "success") {
       toast({
-        title: `${platformLabel} conectado com sucesso!`,
+        title: platform ? `${platformLabel} conectado com sucesso!` : `Conexão com ${GENERIC_NETWORK} concluída!`,
         description: `Sua conta foi vinculada ao SocialMetaCollector.`,
       });
       queryClient.invalidateQueries({ queryKey: getGetAuthStatusQueryKey() });
     } else if (status === "error") {
       toast({
-        title: `Erro ao conectar ${platformLabel}`,
-        description: message ?? "Ocorreu um erro durante a autenticação. Tente novamente.",
+        title: platform ? `Erro ao conectar ${platformLabel}` : "Erro ao conectar",
+        description: platform
+          ? platformConnectionMessage(platform, reason)
+          : connectionMessage(reason, GENERIC_NETWORK),
         variant: "destructive",
       });
     }
@@ -451,12 +516,19 @@ export default function Connections() {
     const url = new URL(window.location.href);
     url.searchParams.delete("oauth_status");
     url.searchParams.delete("platform");
-    url.searchParams.delete("message");
+    url.searchParams.delete("reason");
     window.history.replaceState({}, "", url.toString());
   }, [search, toast, queryClient]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: getGetAuthStatusQueryKey() });
+  };
+
+  const openConfig = () => {
+    setShowAdvanced(true);
+    setTimeout(() => {
+      document.querySelector('[data-testid="app-oauth-config"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 0);
   };
 
   const statusFor = (key: ConnectablePlatform): PlatformStatus | undefined => {
@@ -487,8 +559,7 @@ export default function Connections() {
       <div>
         <h2 className="text-lg font-semibold">Conexões de Plataformas</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Clique em "Conectar" para vincular sua conta via OAuth 2.0. As credenciais OAuth ficam pré-configuradas;
-          se quiser usar suas próprias, abra "Configuração avançada" no final da página.
+          Clique em "Conectar" para vincular sua conta via OAuth 2.0.
         </p>
       </div>
 
@@ -498,6 +569,9 @@ export default function Connections() {
             key={def.key}
             def={def}
             status={statusFor(def.key)}
+            siblingConnected={!!statusFor(GOOGLE_SIBLING[def.key] ?? def.key)?.connected && !!GOOGLE_SIBLING[def.key]}
+            isAppAdmin={isAppAdmin}
+            onOpenConfig={openConfig}
             onChanged={refresh}
           />
         ))}
@@ -506,7 +580,8 @@ export default function Connections() {
         ))}
       </div>
 
-      <div className="pt-4 border-t border-border/60">
+      {isAppAdmin && (
+      <div className="pt-4 border-t border-border/60" data-testid="app-oauth-config">
         <button
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
@@ -518,7 +593,7 @@ export default function Connections() {
           ) : (
             <ChevronDown className="w-4 h-4" />
           )}
-          Configuração avançada — usar minhas próprias credenciais OAuth
+          Configuração do app (todas as contas) — credenciais OAuth
         </button>
         {showAdvanced && (
           <div className="mt-4 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -526,6 +601,7 @@ export default function Connections() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

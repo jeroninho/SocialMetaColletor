@@ -52,7 +52,6 @@
     "cmdk": "^1.1.1",
     "date-fns": "^3.6.0",
     "embla-carousel-react": "^8.6.0",
-    "framer-motion": "catalog:",
     "input-otp": "^1.4.2",
     "lucide-react": "catalog:",
     "next-themes": "^0.4.6",
@@ -76,7 +75,9 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@tabler/icons-react": "^3.56.0",
     "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.7"
+    "jspdf-autotable": "^5.0.7",
+    "motion": "^15.0.2"
   }
 }

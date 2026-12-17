@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asMember } from "../../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf, insertChain } from "../../utils/db-chain.js";
 
@@ -60,26 +61,45 @@ afterAll(() => {
 });
 
 describe("POST /api/metadata/sync — queued path", () => {
-  it("enqueues a job when the Redis-backed queue is available", async () => {
-    const res = await request(app)
-      .post("/api/metadata/sync")
-      .send({ platforms: ["youtube", "instagram"] });
-
-    expect(res.status).toBe(200);
-    expect(res.body.queued).toBe(true);
-    expect(res.body.jobId).toBe("job-fake-1");
-    expect(res.body.platforms).toEqual(["youtube", "instagram"]);
+  it("enqueues a job when the Redis-backed queue is available and answers 202 { jobId }", async () => {
+    const res = await asMember(app).post("/api/metadata/sync").send({ platforms: ["youtube"] });
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({ jobId: "job-fake-1" });
     expect(queueAdd).toHaveBeenCalledTimes(1);
-    expect(queueAdd.mock.calls[0]?.[0]).toBe("sync");
-    const data = queueAdd.mock.calls[0]?.[1] as { platforms: string[]; userId: string };
-    expect(data.platforms).toEqual(["youtube", "instagram"]);
-    expect(data.userId).toBe("anonymous");
+    expect(state.insertedMetadata).toHaveLength(0);
+  });
+
+  it("puts workspaceId, platforms and requestedBy in the job data", async () => {
+    await asMember(app).post("/api/metadata/sync").send({ platforms: ["facebook"] });
+    const data = queueAdd.mock.calls[0]![1] as Record<string, unknown>;
+    expect(data).toEqual({ workspaceId: "ws-test-1", platforms: ["facebook"], requestedBy: "user-1" });
   });
 
   it("uses default platforms when body omits them", async () => {
-    const res = await request(app).post("/api/metadata/sync").send({});
-    expect(res.status).toBe(200);
-    expect(res.body.queued).toBe(true);
-    expect(res.body.platforms).toEqual(["youtube", "instagram", "facebook"]);
+    await asMember(app).post("/api/metadata/sync").send({});
+    const data = queueAdd.mock.calls[0]![1] as { platforms: string[] };
+    expect(data.platforms).toEqual(["youtube", "instagram", "facebook"]);
+  });
+
+  it("dedupes platforms", async () => {
+    const res = await asMember(app).post("/api/metadata/sync").send({ platforms: ["youtube", "youtube", "facebook"] });
+    expect(res.status).toBe(202);
+    const data = queueAdd.mock.calls[0]![1] as { platforms: string[] };
+    expect(data.platforms).toEqual(["youtube", "facebook"]);
+  });
+
+  it("rejects platforms the runner does not support, non-strings and oversized lists with 400", async () => {
+    for (const platforms of [["tiktok"], ["youtube", "twitter"], ["nope"], [1], Array(50).fill("youtube")]) {
+      const res = await asMember(app).post("/api/metadata/sync").send({ platforms });
+      expect(res.status, JSON.stringify(platforms).slice(0, 40)).toBe(400);
+      expect(res.body.error).toBe("invalid_platforms");
+    }
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
+  it("rejects viewers with 403 forbidden", async () => {
+    const res = await asMember(app, { role: "viewer" }).post("/api/metadata/sync").send({});
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("forbidden");
   });
 });

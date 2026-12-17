@@ -9,6 +9,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { useWorkspace } from "@/context/workspace";
 import { useToast } from "@/hooks/use-toast";
 import { PLATFORM_COLORS } from "@/lib/chart-theme";
 import { getApiUrl, authFetch } from "@/lib/api-url";
@@ -36,6 +37,8 @@ interface Schedule {
 
 export default function SchedulerPage() {
   const { toast } = useToast();
+  const { can } = useWorkspace();
+  const canEdit = can("editor");
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -103,13 +106,15 @@ export default function SchedulerPage() {
             Configure sincronizações automáticas de métricas
           </p>
         </div>
-        <Button size="sm" onClick={() => setShowForm(!showForm)} className="rounded-full h-9">
-          <Plus className="w-4 h-4 mr-2" />
-          {showForm ? "Cancelar" : "Novo Agendamento"}
-        </Button>
+        {canEdit && (
+          <Button size="sm" onClick={() => setShowForm(!showForm)} className="rounded-full h-9">
+            <Plus className="w-4 h-4 mr-2" />
+            {showForm ? "Cancelar" : "Novo Agendamento"}
+          </Button>
+        )}
       </div>
 
-      {showForm && (
+      {canEdit && showForm && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Novo Agendamento</CardTitle>
@@ -183,7 +188,7 @@ export default function SchedulerPage() {
                   <TableHead className="text-xs">Status</TableHead>
                   <TableHead className="text-xs">Última Execução</TableHead>
                   <TableHead className="text-xs">Criado em</TableHead>
-                  <TableHead className="text-xs text-right pr-6">Ações</TableHead>
+                  {canEdit && <TableHead className="text-xs text-right pr-6">Ações</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -225,18 +230,18 @@ export default function SchedulerPage() {
                       <TableCell className="text-sm text-muted-foreground">
                         {new Date(schedule.createdAt).toLocaleDateString("pt-BR")}
                       </TableCell>
-                      <TableCell className="text-right pr-6">
+                      {canEdit && <TableCell className="text-right pr-6">
                         <div className="flex items-center justify-end gap-1">
                           <button onClick={() => handleToggle(schedule.id)} className="p-1.5 rounded-md hover:bg-muted">
                             {schedule.enabled
-                              ? <ToggleRight className="w-4 h-4 text-green-500" />
+                              ? <ToggleRight className="w-4 h-4 text-primary" />
                               : <ToggleLeft className="w-4 h-4 text-muted-foreground" />}
                           </button>
                           <button onClick={() => handleDelete(schedule.id)} className="p-1.5 rounded-md hover:bg-destructive/10">
                             <Trash2 className="w-4 h-4 text-destructive" />
                           </button>
                         </div>
-                      </TableCell>
+                      </TableCell>}
                     </TableRow>
                   );
                 })}

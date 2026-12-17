@@ -17,8 +17,13 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AcceptedInvite,
+  ApiError,
   AuthStatus,
+  ComparatorResponse,
+  CreatedInvite,
   DashboardSummary,
+  DisconnectResponse,
   EngagementTrends,
   FacebookPage,
   FacebookPostList,
@@ -26,9 +31,12 @@ import type {
   FetchMetadataBody,
   FetchMetadataError,
   FetchedMetadata,
+  GetComparatorParams,
   HealthStatus,
   InstagramMediaList,
   InstagramProfile,
+  InviteBody,
+  InvitePreview,
   ListFacebookPostsParams,
   ListFetchHistoryParams,
   ListInstagramMediaParams,
@@ -38,8 +46,15 @@ import type {
   OAuthConnectResponse,
   PlatformAnalytics,
   RecentMetadataList,
-  SuccessResponse,
+  SyncBody,
   SyncResponse,
+  WorkspaceInviteList,
+  WorkspaceList,
+  WorkspaceMemberList,
+  WorkspaceMemberRoleResponse,
+  WorkspaceNameBody,
+  WorkspaceResponse,
+  WorkspaceRoleBody,
   YoutubeChannel,
   YoutubeVideo,
   YoutubeVideoList,
@@ -489,8 +504,8 @@ export const disconnectPlatform = async (
     | "ga4"
     | "threads",
   options?: RequestInit,
-): Promise<SuccessResponse> => {
-  return customFetch<SuccessResponse>(getDisconnectPlatformUrl(platform), {
+): Promise<DisconnectResponse> => {
+  return customFetch<DisconnectResponse>(getDisconnectPlatformUrl(platform), {
     ...options,
     method: "POST",
   });
@@ -630,7 +645,7 @@ export const getGetYoutubeChannelQueryKey = () => {
 
 export const getGetYoutubeChannelQueryOptions = <
   TData = Awaited<ReturnType<typeof getYoutubeChannel>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getYoutubeChannel>>,
@@ -657,7 +672,7 @@ export const getGetYoutubeChannelQueryOptions = <
 export type GetYoutubeChannelQueryResult = NonNullable<
   Awaited<ReturnType<typeof getYoutubeChannel>>
 >;
-export type GetYoutubeChannelQueryError = ErrorType<unknown>;
+export type GetYoutubeChannelQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get YouTube channel metadata
@@ -665,7 +680,7 @@ export type GetYoutubeChannelQueryError = ErrorType<unknown>;
 
 export function useGetYoutubeChannel<
   TData = Awaited<ReturnType<typeof getYoutubeChannel>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getYoutubeChannel>>,
@@ -720,7 +735,7 @@ export const getListYoutubeVideosQueryKey = (
 
 export const getListYoutubeVideosQueryOptions = <
   TData = Awaited<ReturnType<typeof listYoutubeVideos>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   params?: ListYoutubeVideosParams,
   options?: {
@@ -751,7 +766,7 @@ export const getListYoutubeVideosQueryOptions = <
 export type ListYoutubeVideosQueryResult = NonNullable<
   Awaited<ReturnType<typeof listYoutubeVideos>>
 >;
-export type ListYoutubeVideosQueryError = ErrorType<unknown>;
+export type ListYoutubeVideosQueryError = ErrorType<ApiError>;
 
 /**
  * @summary List YouTube videos with metadata
@@ -759,7 +774,7 @@ export type ListYoutubeVideosQueryError = ErrorType<unknown>;
 
 export function useListYoutubeVideos<
   TData = Awaited<ReturnType<typeof listYoutubeVideos>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   params?: ListYoutubeVideosParams,
   options?: {
@@ -803,7 +818,7 @@ export const getGetYoutubeVideoQueryKey = (videoId: string) => {
 
 export const getGetYoutubeVideoQueryOptions = <
   TData = Awaited<ReturnType<typeof getYoutubeVideo>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   videoId: string,
   options?: {
@@ -839,7 +854,7 @@ export const getGetYoutubeVideoQueryOptions = <
 export type GetYoutubeVideoQueryResult = NonNullable<
   Awaited<ReturnType<typeof getYoutubeVideo>>
 >;
-export type GetYoutubeVideoQueryError = ErrorType<unknown>;
+export type GetYoutubeVideoQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get specific YouTube video metadata
@@ -847,7 +862,7 @@ export type GetYoutubeVideoQueryError = ErrorType<unknown>;
 
 export function useGetYoutubeVideo<
   TData = Awaited<ReturnType<typeof getYoutubeVideo>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   videoId: string,
   options?: {
@@ -890,7 +905,7 @@ export const getGetYoutubeAnalyticsQueryKey = () => {
 
 export const getGetYoutubeAnalyticsQueryOptions = <
   TData = Awaited<ReturnType<typeof getYoutubeAnalytics>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getYoutubeAnalytics>>,
@@ -917,7 +932,7 @@ export const getGetYoutubeAnalyticsQueryOptions = <
 export type GetYoutubeAnalyticsQueryResult = NonNullable<
   Awaited<ReturnType<typeof getYoutubeAnalytics>>
 >;
-export type GetYoutubeAnalyticsQueryError = ErrorType<unknown>;
+export type GetYoutubeAnalyticsQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get YouTube channel analytics summary
@@ -925,7 +940,7 @@ export type GetYoutubeAnalyticsQueryError = ErrorType<unknown>;
 
 export function useGetYoutubeAnalytics<
   TData = Awaited<ReturnType<typeof getYoutubeAnalytics>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getYoutubeAnalytics>>,
@@ -965,7 +980,7 @@ export const getGetInstagramProfileQueryKey = () => {
 
 export const getGetInstagramProfileQueryOptions = <
   TData = Awaited<ReturnType<typeof getInstagramProfile>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getInstagramProfile>>,
@@ -992,7 +1007,7 @@ export const getGetInstagramProfileQueryOptions = <
 export type GetInstagramProfileQueryResult = NonNullable<
   Awaited<ReturnType<typeof getInstagramProfile>>
 >;
-export type GetInstagramProfileQueryError = ErrorType<unknown>;
+export type GetInstagramProfileQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get Instagram profile metadata
@@ -1000,7 +1015,7 @@ export type GetInstagramProfileQueryError = ErrorType<unknown>;
 
 export function useGetInstagramProfile<
   TData = Awaited<ReturnType<typeof getInstagramProfile>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getInstagramProfile>>,
@@ -1055,7 +1070,7 @@ export const getListInstagramMediaQueryKey = (
 
 export const getListInstagramMediaQueryOptions = <
   TData = Awaited<ReturnType<typeof listInstagramMedia>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   params?: ListInstagramMediaParams,
   options?: {
@@ -1086,7 +1101,7 @@ export const getListInstagramMediaQueryOptions = <
 export type ListInstagramMediaQueryResult = NonNullable<
   Awaited<ReturnType<typeof listInstagramMedia>>
 >;
-export type ListInstagramMediaQueryError = ErrorType<unknown>;
+export type ListInstagramMediaQueryError = ErrorType<ApiError>;
 
 /**
  * @summary List Instagram media with metadata
@@ -1094,7 +1109,7 @@ export type ListInstagramMediaQueryError = ErrorType<unknown>;
 
 export function useListInstagramMedia<
   TData = Awaited<ReturnType<typeof listInstagramMedia>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   params?: ListInstagramMediaParams,
   options?: {
@@ -1137,7 +1152,7 @@ export const getGetInstagramAnalyticsQueryKey = () => {
 
 export const getGetInstagramAnalyticsQueryOptions = <
   TData = Awaited<ReturnType<typeof getInstagramAnalytics>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getInstagramAnalytics>>,
@@ -1164,7 +1179,7 @@ export const getGetInstagramAnalyticsQueryOptions = <
 export type GetInstagramAnalyticsQueryResult = NonNullable<
   Awaited<ReturnType<typeof getInstagramAnalytics>>
 >;
-export type GetInstagramAnalyticsQueryError = ErrorType<unknown>;
+export type GetInstagramAnalyticsQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get Instagram analytics summary
@@ -1172,7 +1187,7 @@ export type GetInstagramAnalyticsQueryError = ErrorType<unknown>;
 
 export function useGetInstagramAnalytics<
   TData = Awaited<ReturnType<typeof getInstagramAnalytics>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getInstagramAnalytics>>,
@@ -1212,7 +1227,7 @@ export const getGetFacebookPageQueryKey = () => {
 
 export const getGetFacebookPageQueryOptions = <
   TData = Awaited<ReturnType<typeof getFacebookPage>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getFacebookPage>>,
@@ -1239,7 +1254,7 @@ export const getGetFacebookPageQueryOptions = <
 export type GetFacebookPageQueryResult = NonNullable<
   Awaited<ReturnType<typeof getFacebookPage>>
 >;
-export type GetFacebookPageQueryError = ErrorType<unknown>;
+export type GetFacebookPageQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get Facebook page metadata
@@ -1247,7 +1262,7 @@ export type GetFacebookPageQueryError = ErrorType<unknown>;
 
 export function useGetFacebookPage<
   TData = Awaited<ReturnType<typeof getFacebookPage>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getFacebookPage>>,
@@ -1302,7 +1317,7 @@ export const getListFacebookPostsQueryKey = (
 
 export const getListFacebookPostsQueryOptions = <
   TData = Awaited<ReturnType<typeof listFacebookPosts>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   params?: ListFacebookPostsParams,
   options?: {
@@ -1333,7 +1348,7 @@ export const getListFacebookPostsQueryOptions = <
 export type ListFacebookPostsQueryResult = NonNullable<
   Awaited<ReturnType<typeof listFacebookPosts>>
 >;
-export type ListFacebookPostsQueryError = ErrorType<unknown>;
+export type ListFacebookPostsQueryError = ErrorType<ApiError>;
 
 /**
  * @summary List Facebook posts with metadata
@@ -1341,7 +1356,7 @@ export type ListFacebookPostsQueryError = ErrorType<unknown>;
 
 export function useListFacebookPosts<
   TData = Awaited<ReturnType<typeof listFacebookPosts>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(
   params?: ListFacebookPostsParams,
   options?: {
@@ -1384,7 +1399,7 @@ export const getGetFacebookAnalyticsQueryKey = () => {
 
 export const getGetFacebookAnalyticsQueryOptions = <
   TData = Awaited<ReturnType<typeof getFacebookAnalytics>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getFacebookAnalytics>>,
@@ -1411,7 +1426,7 @@ export const getGetFacebookAnalyticsQueryOptions = <
 export type GetFacebookAnalyticsQueryResult = NonNullable<
   Awaited<ReturnType<typeof getFacebookAnalytics>>
 >;
-export type GetFacebookAnalyticsQueryError = ErrorType<unknown>;
+export type GetFacebookAnalyticsQueryError = ErrorType<ApiError>;
 
 /**
  * @summary Get Facebook page analytics summary
@@ -1419,7 +1434,7 @@ export type GetFacebookAnalyticsQueryError = ErrorType<unknown>;
 
 export function useGetFacebookAnalytics<
   TData = Awaited<ReturnType<typeof getFacebookAnalytics>>,
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
 >(options?: {
   query?: UseQueryOptions<
     Awaited<ReturnType<typeof getFacebookAnalytics>>,
@@ -1688,36 +1703,39 @@ export function useGetEngagementTrends<
 }
 
 /**
- * @summary Trigger a sync of all connected platforms metadata
+ * @summary Trigger a sync of connected platforms metadata (editor role)
  */
 export const getSyncAllMetadataUrl = () => {
   return `/api/metadata/sync`;
 };
 
 export const syncAllMetadata = async (
+  syncBody?: SyncBody,
   options?: RequestInit,
 ): Promise<SyncResponse> => {
   return customFetch<SyncResponse>(getSyncAllMetadataUrl(), {
     ...options,
     method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(syncBody),
   });
 };
 
 export const getSyncAllMetadataMutationOptions = <
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof syncAllMetadata>>,
     TError,
-    void,
+    { data: BodyType<SyncBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof syncAllMetadata>>,
   TError,
-  void,
+  { data: BodyType<SyncBody> },
   TContext
 > => {
   const mutationKey = ["syncAllMetadata"];
@@ -1731,9 +1749,11 @@ export const getSyncAllMetadataMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof syncAllMetadata>>,
-    void
-  > = () => {
-    return syncAllMetadata(requestOptions);
+    { data: BodyType<SyncBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return syncAllMetadata(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1742,27 +1762,27 @@ export const getSyncAllMetadataMutationOptions = <
 export type SyncAllMetadataMutationResult = NonNullable<
   Awaited<ReturnType<typeof syncAllMetadata>>
 >;
-
-export type SyncAllMetadataMutationError = ErrorType<unknown>;
+export type SyncAllMetadataMutationBody = BodyType<SyncBody>;
+export type SyncAllMetadataMutationError = ErrorType<ApiError>;
 
 /**
- * @summary Trigger a sync of all connected platforms metadata
+ * @summary Trigger a sync of connected platforms metadata (editor role)
  */
 export const useSyncAllMetadata = <
-  TError = ErrorType<unknown>,
+  TError = ErrorType<ApiError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof syncAllMetadata>>,
     TError,
-    void,
+    { data: BodyType<SyncBody> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof syncAllMetadata>>,
   TError,
-  void,
+  { data: BodyType<SyncBody> },
   TContext
 > => {
   return useMutation(getSyncAllMetadataMutationOptions(options));
@@ -1951,3 +1971,1125 @@ export function useListFetchHistory<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Only platforms connected in the active workspace are compared; the others are listed in `notConnected`.
+ * @summary Compare collected metrics across platforms
+ */
+export const getGetComparatorUrl = (params: GetComparatorParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/comparator?${stringifiedParams}`
+    : `/api/comparator`;
+};
+
+export const getComparator = async (
+  params: GetComparatorParams,
+  options?: RequestInit,
+): Promise<ComparatorResponse> => {
+  return customFetch<ComparatorResponse>(getGetComparatorUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetComparatorQueryKey = (params?: GetComparatorParams) => {
+  return [`/api/comparator`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetComparatorQueryOptions = <
+  TData = Awaited<ReturnType<typeof getComparator>>,
+  TError = ErrorType<ApiError>,
+>(
+  params: GetComparatorParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getComparator>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetComparatorQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getComparator>>> = ({
+    signal,
+  }) => getComparator(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getComparator>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetComparatorQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getComparator>>
+>;
+export type GetComparatorQueryError = ErrorType<ApiError>;
+
+/**
+ * @summary Compare collected metrics across platforms
+ */
+
+export function useGetComparator<
+  TData = Awaited<ReturnType<typeof getComparator>>,
+  TError = ErrorType<ApiError>,
+>(
+  params: GetComparatorParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getComparator>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetComparatorQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List the workspaces of the current user
+ */
+export const getListWorkspacesUrl = () => {
+  return `/api/workspaces`;
+};
+
+export const listWorkspaces = async (
+  options?: RequestInit,
+): Promise<WorkspaceList> => {
+  return customFetch<WorkspaceList>(getListWorkspacesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListWorkspacesQueryKey = () => {
+  return [`/api/workspaces`] as const;
+};
+
+export const getListWorkspacesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listWorkspaces>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listWorkspaces>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListWorkspacesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkspaces>>> = ({
+    signal,
+  }) => listWorkspaces({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listWorkspaces>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListWorkspacesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listWorkspaces>>
+>;
+export type ListWorkspacesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List the workspaces of the current user
+ */
+
+export function useListWorkspaces<
+  TData = Awaited<ReturnType<typeof listWorkspaces>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listWorkspaces>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListWorkspacesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a workspace (the caller becomes owner)
+ */
+export const getCreateWorkspaceUrl = () => {
+  return `/api/workspaces`;
+};
+
+export const createWorkspace = async (
+  workspaceNameBody: WorkspaceNameBody,
+  options?: RequestInit,
+): Promise<WorkspaceResponse> => {
+  return customFetch<WorkspaceResponse>(getCreateWorkspaceUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(workspaceNameBody),
+  });
+};
+
+export const getCreateWorkspaceMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWorkspace>>,
+    TError,
+    { data: BodyType<WorkspaceNameBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createWorkspace>>,
+  TError,
+  { data: BodyType<WorkspaceNameBody> },
+  TContext
+> => {
+  const mutationKey = ["createWorkspace"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createWorkspace>>,
+    { data: BodyType<WorkspaceNameBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createWorkspace(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateWorkspaceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createWorkspace>>
+>;
+export type CreateWorkspaceMutationBody = BodyType<WorkspaceNameBody>;
+export type CreateWorkspaceMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Create a workspace (the caller becomes owner)
+ */
+export const useCreateWorkspace = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWorkspace>>,
+    TError,
+    { data: BodyType<WorkspaceNameBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createWorkspace>>,
+  TError,
+  { data: BodyType<WorkspaceNameBody> },
+  TContext
+> => {
+  return useMutation(getCreateWorkspaceMutationOptions(options));
+};
+
+/**
+ * @summary Rename a workspace (owner only)
+ */
+export const getRenameWorkspaceUrl = (id: string) => {
+  return `/api/workspaces/${id}`;
+};
+
+export const renameWorkspace = async (
+  id: string,
+  workspaceNameBody: WorkspaceNameBody,
+  options?: RequestInit,
+): Promise<WorkspaceResponse> => {
+  return customFetch<WorkspaceResponse>(getRenameWorkspaceUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(workspaceNameBody),
+  });
+};
+
+export const getRenameWorkspaceMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof renameWorkspace>>,
+    TError,
+    { id: string; data: BodyType<WorkspaceNameBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof renameWorkspace>>,
+  TError,
+  { id: string; data: BodyType<WorkspaceNameBody> },
+  TContext
+> => {
+  const mutationKey = ["renameWorkspace"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof renameWorkspace>>,
+    { id: string; data: BodyType<WorkspaceNameBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return renameWorkspace(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RenameWorkspaceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof renameWorkspace>>
+>;
+export type RenameWorkspaceMutationBody = BodyType<WorkspaceNameBody>;
+export type RenameWorkspaceMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Rename a workspace (owner only)
+ */
+export const useRenameWorkspace = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof renameWorkspace>>,
+    TError,
+    { id: string; data: BodyType<WorkspaceNameBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof renameWorkspace>>,
+  TError,
+  { id: string; data: BodyType<WorkspaceNameBody> },
+  TContext
+> => {
+  return useMutation(getRenameWorkspaceMutationOptions(options));
+};
+
+/**
+ * @summary Delete a workspace (owner only)
+ */
+export const getDeleteWorkspaceUrl = (id: string) => {
+  return `/api/workspaces/${id}`;
+};
+
+export const deleteWorkspace = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteWorkspaceUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteWorkspaceMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteWorkspace>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteWorkspace>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteWorkspace"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteWorkspace>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteWorkspace(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteWorkspaceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteWorkspace>>
+>;
+
+export type DeleteWorkspaceMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Delete a workspace (owner only)
+ */
+export const useDeleteWorkspace = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteWorkspace>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteWorkspace>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteWorkspaceMutationOptions(options));
+};
+
+/**
+ * @summary List members of a workspace
+ */
+export const getListWorkspaceMembersUrl = (id: string) => {
+  return `/api/workspaces/${id}/members`;
+};
+
+export const listWorkspaceMembers = async (
+  id: string,
+  options?: RequestInit,
+): Promise<WorkspaceMemberList> => {
+  return customFetch<WorkspaceMemberList>(getListWorkspaceMembersUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListWorkspaceMembersQueryKey = (id: string) => {
+  return [`/api/workspaces/${id}/members`] as const;
+};
+
+export const getListWorkspaceMembersQueryOptions = <
+  TData = Awaited<ReturnType<typeof listWorkspaceMembers>>,
+  TError = ErrorType<ApiError>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listWorkspaceMembers>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListWorkspaceMembersQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listWorkspaceMembers>>
+  > = ({ signal }) => listWorkspaceMembers(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listWorkspaceMembers>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListWorkspaceMembersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listWorkspaceMembers>>
+>;
+export type ListWorkspaceMembersQueryError = ErrorType<ApiError>;
+
+/**
+ * @summary List members of a workspace
+ */
+
+export function useListWorkspaceMembers<
+  TData = Awaited<ReturnType<typeof listWorkspaceMembers>>,
+  TError = ErrorType<ApiError>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listWorkspaceMembers>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListWorkspaceMembersQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Change a member's role (owner only)
+ */
+export const getUpdateWorkspaceMemberRoleUrl = (id: string, userId: string) => {
+  return `/api/workspaces/${id}/members/${userId}`;
+};
+
+export const updateWorkspaceMemberRole = async (
+  id: string,
+  userId: string,
+  workspaceRoleBody: WorkspaceRoleBody,
+  options?: RequestInit,
+): Promise<WorkspaceMemberRoleResponse> => {
+  return customFetch<WorkspaceMemberRoleResponse>(
+    getUpdateWorkspaceMemberRoleUrl(id, userId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(workspaceRoleBody),
+    },
+  );
+};
+
+export const getUpdateWorkspaceMemberRoleMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateWorkspaceMemberRole>>,
+    TError,
+    { id: string; userId: string; data: BodyType<WorkspaceRoleBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateWorkspaceMemberRole>>,
+  TError,
+  { id: string; userId: string; data: BodyType<WorkspaceRoleBody> },
+  TContext
+> => {
+  const mutationKey = ["updateWorkspaceMemberRole"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateWorkspaceMemberRole>>,
+    { id: string; userId: string; data: BodyType<WorkspaceRoleBody> }
+  > = (props) => {
+    const { id, userId, data } = props ?? {};
+
+    return updateWorkspaceMemberRole(id, userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateWorkspaceMemberRoleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateWorkspaceMemberRole>>
+>;
+export type UpdateWorkspaceMemberRoleMutationBody = BodyType<WorkspaceRoleBody>;
+export type UpdateWorkspaceMemberRoleMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Change a member's role (owner only)
+ */
+export const useUpdateWorkspaceMemberRole = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateWorkspaceMemberRole>>,
+    TError,
+    { id: string; userId: string; data: BodyType<WorkspaceRoleBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateWorkspaceMemberRole>>,
+  TError,
+  { id: string; userId: string; data: BodyType<WorkspaceRoleBody> },
+  TContext
+> => {
+  return useMutation(getUpdateWorkspaceMemberRoleMutationOptions(options));
+};
+
+/**
+ * @summary Remove a member, or leave the workspace when userId is the caller
+ */
+export const getRemoveWorkspaceMemberUrl = (id: string, userId: string) => {
+  return `/api/workspaces/${id}/members/${userId}`;
+};
+
+export const removeWorkspaceMember = async (
+  id: string,
+  userId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRemoveWorkspaceMemberUrl(id, userId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getRemoveWorkspaceMemberMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeWorkspaceMember>>,
+    TError,
+    { id: string; userId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removeWorkspaceMember>>,
+  TError,
+  { id: string; userId: string },
+  TContext
+> => {
+  const mutationKey = ["removeWorkspaceMember"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeWorkspaceMember>>,
+    { id: string; userId: string }
+  > = (props) => {
+    const { id, userId } = props ?? {};
+
+    return removeWorkspaceMember(id, userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveWorkspaceMemberMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removeWorkspaceMember>>
+>;
+
+export type RemoveWorkspaceMemberMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Remove a member, or leave the workspace when userId is the caller
+ */
+export const useRemoveWorkspaceMember = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeWorkspaceMember>>,
+    TError,
+    { id: string; userId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof removeWorkspaceMember>>,
+  TError,
+  { id: string; userId: string },
+  TContext
+> => {
+  return useMutation(getRemoveWorkspaceMemberMutationOptions(options));
+};
+
+/**
+ * @summary Create an invite link (owner only)
+ */
+export const getCreateWorkspaceInviteUrl = (id: string) => {
+  return `/api/workspaces/${id}/invites`;
+};
+
+export const createWorkspaceInvite = async (
+  id: string,
+  inviteBody: InviteBody,
+  options?: RequestInit,
+): Promise<CreatedInvite> => {
+  return customFetch<CreatedInvite>(getCreateWorkspaceInviteUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(inviteBody),
+  });
+};
+
+export const getCreateWorkspaceInviteMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWorkspaceInvite>>,
+    TError,
+    { id: string; data: BodyType<InviteBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createWorkspaceInvite>>,
+  TError,
+  { id: string; data: BodyType<InviteBody> },
+  TContext
+> => {
+  const mutationKey = ["createWorkspaceInvite"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createWorkspaceInvite>>,
+    { id: string; data: BodyType<InviteBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createWorkspaceInvite(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateWorkspaceInviteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createWorkspaceInvite>>
+>;
+export type CreateWorkspaceInviteMutationBody = BodyType<InviteBody>;
+export type CreateWorkspaceInviteMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Create an invite link (owner only)
+ */
+export const useCreateWorkspaceInvite = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWorkspaceInvite>>,
+    TError,
+    { id: string; data: BodyType<InviteBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createWorkspaceInvite>>,
+  TError,
+  { id: string; data: BodyType<InviteBody> },
+  TContext
+> => {
+  return useMutation(getCreateWorkspaceInviteMutationOptions(options));
+};
+
+/**
+ * @summary List pending invites (owner only)
+ */
+export const getListWorkspaceInvitesUrl = (id: string) => {
+  return `/api/workspaces/${id}/invites`;
+};
+
+export const listWorkspaceInvites = async (
+  id: string,
+  options?: RequestInit,
+): Promise<WorkspaceInviteList> => {
+  return customFetch<WorkspaceInviteList>(getListWorkspaceInvitesUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListWorkspaceInvitesQueryKey = (id: string) => {
+  return [`/api/workspaces/${id}/invites`] as const;
+};
+
+export const getListWorkspaceInvitesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listWorkspaceInvites>>,
+  TError = ErrorType<ApiError>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listWorkspaceInvites>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListWorkspaceInvitesQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listWorkspaceInvites>>
+  > = ({ signal }) => listWorkspaceInvites(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listWorkspaceInvites>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListWorkspaceInvitesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listWorkspaceInvites>>
+>;
+export type ListWorkspaceInvitesQueryError = ErrorType<ApiError>;
+
+/**
+ * @summary List pending invites (owner only)
+ */
+
+export function useListWorkspaceInvites<
+  TData = Awaited<ReturnType<typeof listWorkspaceInvites>>,
+  TError = ErrorType<ApiError>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listWorkspaceInvites>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListWorkspaceInvitesQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Revoke an invite (owner only)
+ */
+export const getRevokeWorkspaceInviteUrl = (id: string, inviteId: string) => {
+  return `/api/workspaces/${id}/invites/${inviteId}`;
+};
+
+export const revokeWorkspaceInvite = async (
+  id: string,
+  inviteId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRevokeWorkspaceInviteUrl(id, inviteId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getRevokeWorkspaceInviteMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revokeWorkspaceInvite>>,
+    TError,
+    { id: string; inviteId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof revokeWorkspaceInvite>>,
+  TError,
+  { id: string; inviteId: string },
+  TContext
+> => {
+  const mutationKey = ["revokeWorkspaceInvite"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof revokeWorkspaceInvite>>,
+    { id: string; inviteId: string }
+  > = (props) => {
+    const { id, inviteId } = props ?? {};
+
+    return revokeWorkspaceInvite(id, inviteId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RevokeWorkspaceInviteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof revokeWorkspaceInvite>>
+>;
+
+export type RevokeWorkspaceInviteMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Revoke an invite (owner only)
+ */
+export const useRevokeWorkspaceInvite = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revokeWorkspaceInvite>>,
+    TError,
+    { id: string; inviteId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof revokeWorkspaceInvite>>,
+  TError,
+  { id: string; inviteId: string },
+  TContext
+> => {
+  return useMutation(getRevokeWorkspaceInviteMutationOptions(options));
+};
+
+/**
+ * @summary Preview an invite (public)
+ */
+export const getPreviewInviteUrl = (token: string) => {
+  return `/api/invites/${token}`;
+};
+
+export const previewInvite = async (
+  token: string,
+  options?: RequestInit,
+): Promise<InvitePreview> => {
+  return customFetch<InvitePreview>(getPreviewInviteUrl(token), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getPreviewInviteQueryKey = (token: string) => {
+  return [`/api/invites/${token}`] as const;
+};
+
+export const getPreviewInviteQueryOptions = <
+  TData = Awaited<ReturnType<typeof previewInvite>>,
+  TError = ErrorType<ApiError>,
+>(
+  token: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof previewInvite>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getPreviewInviteQueryKey(token);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof previewInvite>>> = ({
+    signal,
+  }) => previewInvite(token, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!token,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof previewInvite>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type PreviewInviteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof previewInvite>>
+>;
+export type PreviewInviteQueryError = ErrorType<ApiError>;
+
+/**
+ * @summary Preview an invite (public)
+ */
+
+export function usePreviewInvite<
+  TData = Awaited<ReturnType<typeof previewInvite>>,
+  TError = ErrorType<ApiError>,
+>(
+  token: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof previewInvite>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getPreviewInviteQueryOptions(token, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Accept an invite as the current user
+ */
+export const getAcceptInviteUrl = (token: string) => {
+  return `/api/invites/${token}/accept`;
+};
+
+export const acceptInvite = async (
+  token: string,
+  options?: RequestInit,
+): Promise<AcceptedInvite> => {
+  return customFetch<AcceptedInvite>(getAcceptInviteUrl(token), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getAcceptInviteMutationOptions = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptInvite>>,
+    TError,
+    { token: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptInvite>>,
+  TError,
+  { token: string },
+  TContext
+> => {
+  const mutationKey = ["acceptInvite"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptInvite>>,
+    { token: string }
+  > = (props) => {
+    const { token } = props ?? {};
+
+    return acceptInvite(token, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptInviteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptInvite>>
+>;
+
+export type AcceptInviteMutationError = ErrorType<ApiError>;
+
+/**
+ * @summary Accept an invite as the current user
+ */
+export const useAcceptInvite = <
+  TError = ErrorType<ApiError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptInvite>>,
+    TError,
+    { token: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof acceptInvite>>,
+  TError,
+  { token: string },
+  TContext
+> => {
+  return useMutation(getAcceptInviteMutationOptions(options));
+};

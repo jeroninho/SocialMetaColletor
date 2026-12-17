@@ -1,32 +1,50 @@
 import React, { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Users, Eye, Heart, MessageCircle, Share2, TrendingUp, Play } from "lucide-react";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { getApiUrl } from "@/lib/api-url";
+import { ConnectPlatform, NeedsReconnect } from "@/components/connect-platform";
+import { authFetch, getApiUrl } from "@/lib/api-url";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString();
 }
 
-export default function TikTokPage() {
+function TikTokContent() {
   const [profile, setProfile] = useState<any>(null);
   const [videos, setVideos] = useState<any>(null);
   const [analytics, setAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [notConnected, setNotConnected] = useState(false);
+  const [reconnect, setReconnect] = useState<{ reason?: string } | null>(null);
 
   useEffect(() => {
     const base = getApiUrl();
     Promise.all([
-      fetch(`${base}tiktok/profile`).then((r) => r.json()),
-      fetch(`${base}tiktok/videos?limit=20`).then((r) => r.json()),
-      fetch(`${base}tiktok/analytics`).then((r) => r.json()),
+      authFetch(`${base}tiktok/profile`).then(async (r) => {
+        if (r.ok) return r.json();
+        // Only a 404 with error "not_connected" means "no account"; other 404s
+        // (e.g. workspace_not_found) are errors, not a connect prompt.
+        if (r.status === 404) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "not_connected") setNotConnected(true);
+        }
+        // A stale status cache can still say "active": the data route answers 409.
+        if (r.status === 409) {
+          const body = await r.json().catch(() => null);
+          if (body?.error === "needs_reconnect") setReconnect({ reason: body.reason });
+        }
+        return null;
+      }),
+      authFetch(`${base}tiktok/videos?limit=20`).then((r) => (r.ok ? r.json() : null)),
+      authFetch(`${base}tiktok/analytics`).then((r) => (r.ok ? r.json() : null)),
     ]).then(([p, v, a]) => {
       setProfile(p);
       setVideos(v);
@@ -34,6 +52,9 @@ export default function TikTokPage() {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, []);
+
+  if (notConnected) return <ConnectPlatform platform="tiktok" />;
+  if (reconnect) return <NeedsReconnect platform="tiktok" reason={reconnect.reason} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -115,5 +136,13 @@ export default function TikTokPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function TikTokPage() {
+  return (
+    <PlatformGate platform="tiktok">
+      <TikTokContent />
+    </PlatformGate>
   );
 }

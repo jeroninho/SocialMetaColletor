@@ -8,7 +8,14 @@
 
 export interface TrendDataPoint {
   date: string;
-  youtube: number;
-  instagram: number;
-  facebook: number;
+  /** @nullable */
+  youtube: number | null;
+  /** @nullable */
+  instagram: number | null;
+  /** @nullable */
+  facebook: number | null;
+  /** @nullable */
+  tiktok: number | null;
+  /** @nullable */
+  twitter: number | null;
 }

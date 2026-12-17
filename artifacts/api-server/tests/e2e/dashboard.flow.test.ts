@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
+import { asMember } from "../utils/auth-headers.js";
 import type { Express } from "express";
 import { chainOf } from "../utils/db-chain.js";
 import { installFetchMock } from "../../src/test/fetchMock.js";
@@ -33,12 +34,12 @@ beforeEach(() => {
 afterAll(() => vi.restoreAllMocks());
 
 describe("E2E: dashboard summary + recent metadata + trends", () => {
-  it("an unauthenticated visitor still gets all 3 dashboard endpoints OK", async () => {
+  it("a workspace member gets all 3 dashboard endpoints OK", async () => {
     const installed = installFetchMock({ routes: [] });
 
-    const summary = await request(app).get("/api/dashboard/summary");
-    const trends = await request(app).get("/api/dashboard/engagement-trends");
-    const recent = await request(app).get("/api/dashboard/recent-metadata");
+    const summary = await asMember(app).get("/api/dashboard/summary");
+    const trends = await asMember(app).get("/api/dashboard/engagement-trends");
+    const recent = await asMember(app).get("/api/dashboard/recent-metadata");
 
     installed.restore();
 
@@ -47,7 +48,9 @@ describe("E2E: dashboard summary + recent metadata + trends", () => {
     expect(recent.status).toBe(200);
 
     expect(summary.body.platformBreakdown).toHaveLength(5);
-    expect(trends.body.dataPoints.length).toBeGreaterThan(0);
-    expect(recent.body.items.length).toBeGreaterThan(0);
+    // Nothing connected or collected: honest empty states, never sample data.
+    expect(summary.body.platformBreakdown.every((p: { metrics: unknown }) => p.metrics === null)).toBe(true);
+    expect(trends.body.dataPoints).toEqual([]);
+    expect(recent.body.items).toEqual([]);
   });
 });

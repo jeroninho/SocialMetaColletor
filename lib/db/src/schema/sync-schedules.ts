@@ -1,8 +1,11 @@
 import { pgTable, serial, text, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { usersTable } from "./users";
+import { workspacesTable } from "./workspaces";
 
 export const syncSchedulesTable = pgTable("sync_schedules", {
   id: serial("id").primaryKey(),
-  userId: text("user_id").notNull(),
+  workspaceId: text("workspace_id").notNull().references(() => workspacesTable.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
   platforms: text("platforms").notNull(),
   intervalMinutes: integer("interval_minutes").notNull(),
   enabled: boolean("enabled").notNull().default(true),

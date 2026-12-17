@@ -1,35 +1,21 @@
 import { Router } from "express";
 import { eq, desc, and, count, sql } from "drizzle-orm";
 import { db, syncSchedulesTable } from "@workspace/db";
-import { authMiddleware } from "../middleware/auth.js";
+import { SYNC_SUPPORTED_PLATFORMS, syncWorkspace } from "../services/syncRunner.js";
+import { requireRole } from "../middleware/workspace.js";
 
 const router = Router();
 
-const activeTimers = new Map<number, NodeJS.Timeout>();
+export const activeTimers = new Map<number, NodeJS.Timeout>();
 
-const VALID_PLATFORMS = ["youtube", "instagram", "facebook", "tiktok", "twitter"];
+// Only platforms the sync runner can collect (tiktok/twitter would always fail with "Sync not supported").
+const VALID_PLATFORMS: readonly string[] = SYNC_SUPPORTED_PLATFORMS;
 const MAX_INTERVAL = 1440;
 const MIN_INTERVAL = 5;
-const MAX_SCHEDULES_PER_USER = 5;
+const MAX_SCHEDULES_PER_WORKSPACE = 5;
 const MAX_TOTAL_SCHEDULES = 50;
 
-async function runSyncForPlatforms(platforms: string[]) {
-  for (const platform of platforms) {
-    try {
-      const baseUrl = `http://localhost:${process.env.PORT || 3001}`;
-      const response = await fetch(`${baseUrl}/api/${platform}/analytics`);
-      if (response.ok) {
-        console.log(`[Scheduler] Synced ${platform} metrics`);
-      } else {
-        console.warn(`[Scheduler] Failed to sync ${platform}: ${response.status}`);
-      }
-    } catch (err) {
-      console.error(`[Scheduler] Error syncing ${platform}:`, err);
-    }
-  }
-}
-
-function scheduleSync(scheduleId: number, intervalMinutes: number, platforms: string[]) {
+function scheduleSync(scheduleId: number, workspaceId: string, intervalMinutes: number, platforms: string[]) {
   clearSchedule(scheduleId);
   const timer = setInterval(async () => {
     try {
@@ -38,7 +24,16 @@ function scheduleSync(scheduleId: number, intervalMinutes: number, platforms: st
         clearSchedule(scheduleId);
         return;
       }
-      await runSyncForPlatforms(platforms);
+      const results = await syncWorkspace(schedule[0].workspaceId, platforms);
+      const failed = results.filter((x) => x.status === "failed");
+      for (const r of failed) {
+        console.warn(`[Scheduler] ${r.platform} failed: ${r.error}`);
+      }
+      if (results.length > 0 && failed.length === results.length) {
+        // Nothing synced: keep the previous lastRunAt so the UI does not report a successful run.
+        console.error(`[Scheduler] Auto-sync failed for every platform (schedule ${scheduleId}): ${platforms.join(", ")}`);
+        return;
+      }
       await db.update(syncSchedulesTable).set({ lastRunAt: new Date() }).where(eq(syncSchedulesTable.id, scheduleId));
       console.log(`[Scheduler] Auto-sync executed for platforms: ${platforms.join(", ")}`);
     } catch (err) {
@@ -56,11 +51,11 @@ function clearSchedule(scheduleId: number) {
   }
 }
 
-async function rehydrateSchedules() {
+export async function rehydrateSchedules() {
   try {
     const schedules = await db.select().from(syncSchedulesTable).where(eq(syncSchedulesTable.enabled, true));
     for (const schedule of schedules) {
-      scheduleSync(schedule.id, schedule.intervalMinutes, schedule.platforms.split(","));
+      scheduleSync(schedule.id, schedule.workspaceId, schedule.intervalMinutes, schedule.platforms.split(","));
     }
     if (schedules.length > 0) {
       console.log(`[Scheduler] Rehydrated ${schedules.length} active schedule(s)`);
@@ -72,11 +67,11 @@ async function rehydrateSchedules() {
 
 rehydrateSchedules();
 
-router.get("/scheduler/schedules", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.get("/scheduler/schedules", async (req, res) => {
+  const workspaceId = req.workspace!.id;
   try {
     const schedules = await db.select().from(syncSchedulesTable)
-      .where(eq(syncSchedulesTable.userId, userId))
+      .where(eq(syncSchedulesTable.workspaceId, workspaceId))
       .orderBy(desc(syncSchedulesTable.createdAt));
     res.json({ items: schedules });
   } catch {
@@ -84,8 +79,8 @@ router.get("/scheduler/schedules", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.post("/scheduler/schedules", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const { platforms, intervalMinutes } = req.body as { platforms: string[]; intervalMinutes: number };
 
   if (!platforms?.length || !intervalMinutes) {
@@ -98,9 +93,16 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
     return;
   }
 
+  if (!Array.isArray(platforms) || platforms.some((p) => typeof p !== "string")) {
+    res.status(400).json({ error: "Platforms must be an array of strings" });
+    return;
+  }
+
   const invalidPlatforms = platforms.filter((p) => !VALID_PLATFORMS.includes(p));
   if (invalidPlatforms.length > 0) {
-    res.status(400).json({ error: `Invalid platforms: ${invalidPlatforms.join(", ")}` });
+    res.status(400).json({
+      error: `Invalid or unsupported platforms: ${invalidPlatforms.join(", ")}. Supported: ${VALID_PLATFORMS.join(", ")}`,
+    });
     return;
   }
 
@@ -111,7 +113,7 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
     return;
   }
 
-  let limitError: "user" | "global" | null = null;
+  let limitError: "workspace" | "global" | null = null;
   let newSchedule: typeof syncSchedulesTable.$inferSelect | null = null;
 
   try {
@@ -121,13 +123,13 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
       // Key (42, 0) is an arbitrary stable namespace for scheduler quotas.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(42, 0)`);
 
-      const [[userCount], [totalCount]] = await Promise.all([
-        tx.select({ value: count() }).from(syncSchedulesTable).where(eq(syncSchedulesTable.userId, userId)),
+      const [[workspaceCount], [totalCount]] = await Promise.all([
+        tx.select({ value: count() }).from(syncSchedulesTable).where(eq(syncSchedulesTable.workspaceId, workspaceId)),
         tx.select({ value: count() }).from(syncSchedulesTable),
       ]);
 
-      if (userCount.value >= MAX_SCHEDULES_PER_USER) {
-        limitError = "user";
+      if (workspaceCount.value >= MAX_SCHEDULES_PER_WORKSPACE) {
+        limitError = "workspace";
         return;
       }
 
@@ -137,7 +139,8 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
       }
 
       [newSchedule] = await tx.insert(syncSchedulesTable).values({
-        userId,
+        workspaceId,
+        createdBy: req.user!.sub,
         platforms: uniquePlatforms.join(","),
         intervalMinutes,
         enabled: true,
@@ -148,8 +151,8 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
     return;
   }
 
-  if (limitError === "user") {
-    res.status(429).json({ error: `Schedule limit reached. Maximum ${MAX_SCHEDULES_PER_USER} schedules per user.` });
+  if (limitError === "workspace") {
+    res.status(429).json({ error: `Schedule limit reached. Maximum ${MAX_SCHEDULES_PER_WORKSPACE} schedules per workspace.` });
     return;
   }
   if (limitError === "global") {
@@ -157,16 +160,16 @@ router.post("/scheduler/schedules", authMiddleware, async (req, res) => {
     return;
   }
 
-  scheduleSync(newSchedule!.id, intervalMinutes, uniquePlatforms);
+  scheduleSync(newSchedule!.id, workspaceId, intervalMinutes, uniquePlatforms);
   res.status(201).json(newSchedule);
 });
 
-router.patch("/scheduler/schedules/:id/toggle", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.patch("/scheduler/schedules/:id/toggle", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
     const existing = await db.select().from(syncSchedulesTable)
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.userId, userId)))
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
       .limit(1);
     if (!existing[0]) {
       res.status(404).json({ error: "Schedule not found" });
@@ -174,11 +177,15 @@ router.patch("/scheduler/schedules/:id/toggle", authMiddleware, async (req, res)
     }
     const newEnabled = !existing[0].enabled;
     const [updated] = await db.update(syncSchedulesTable).set({ enabled: newEnabled })
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.userId, userId)))
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
       .returning();
+    if (!updated) {
+      res.status(404).json({ error: "Schedule not found" });
+      return;
+    }
 
     if (newEnabled) {
-      scheduleSync(id, existing[0].intervalMinutes, existing[0].platforms.split(","));
+      scheduleSync(id, existing[0].workspaceId, existing[0].intervalMinutes, existing[0].platforms.split(","));
     } else {
       clearSchedule(id);
     }
@@ -189,13 +196,19 @@ router.patch("/scheduler/schedules/:id/toggle", authMiddleware, async (req, res)
   }
 });
 
-router.delete("/scheduler/schedules/:id", authMiddleware, async (req, res) => {
-  const userId = req.user!.sub;
+router.delete("/scheduler/schedules/:id", requireRole("editor"), async (req, res) => {
+  const workspaceId = req.workspace!.id;
   const id = parseInt(String(req.params.id));
   try {
+    // Scoped delete first: the in-process timer is only stopped when this workspace owned the row.
+    const deleted = await db.delete(syncSchedulesTable)
+      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.workspaceId, workspaceId)))
+      .returning({ id: syncSchedulesTable.id });
+    if (deleted.length === 0) {
+      res.status(404).json({ error: "Schedule not found" });
+      return;
+    }
     clearSchedule(id);
-    await db.delete(syncSchedulesTable)
-      .where(and(eq(syncSchedulesTable.id, id), eq(syncSchedulesTable.userId, userId)));
     res.json({ success: true });
   } catch {
     res.status(500).json({ error: "Failed to delete schedule" });

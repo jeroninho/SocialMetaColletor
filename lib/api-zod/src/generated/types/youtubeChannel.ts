@@ -5,6 +5,7 @@
  * SocialMetaCollector API - Collect metadata from YouTube, Instagram, and Facebook
  * OpenAPI spec version: 0.1.0
  */
+import type { AnalyticsReason } from "./analyticsReason";
 
 export interface YoutubeChannel {
   id: string;
@@ -13,30 +14,62 @@ export interface YoutubeChannel {
   subscriberCount: number;
   videoCount: number;
   viewCount: number;
-  thumbnailUrl?: string;
+  /** @nullable */
+  thumbnailUrl?: string | null;
   publishedAt?: Date;
+  analyticsReason?: AnalyticsReason;
   /** Whether YouTube Analytics API data is available (requires yt-analytics.readonly scope) */
   analyticsAvailable?: boolean;
   /** Period in days the analytics metrics cover */
   periodDays?: number;
-  /** Total minutes watched in period (Analytics API) */
-  watchTimeMinutes?: number;
-  /** Average view duration in seconds (Analytics API) */
-  averageViewDuration?: number;
-  /** Total thumbnail impressions in period (Analytics API) */
-  thumbnailImpressions?: number;
-  /** Click-through rate on thumbnails (0..1) in period (Analytics API) */
-  thumbnailCtr?: number;
-  /** Subscribers gained in period (Analytics API) */
-  subscribersGained?: number;
-  /** Subscribers lost in period (Analytics API) */
-  subscribersLost?: number;
-  /** Views accumulated within the period (Analytics API) */
-  viewsInPeriod?: number;
-  /** Likes within the period (Analytics API) */
-  likesInPeriod?: number;
-  /** Comments within the period (Analytics API) */
-  commentsInPeriod?: number;
-  /** Shares within the period (Analytics API) */
-  sharesInPeriod?: number;
+  /**
+   * Total minutes watched in period (Analytics API)
+   * @nullable
+   */
+  watchTimeMinutes?: number | null;
+  /**
+   * Average view duration in seconds (Analytics API)
+   * @nullable
+   */
+  averageViewDuration?: number | null;
+  /**
+   * Total thumbnail impressions in period (Analytics API)
+   * @nullable
+   */
+  thumbnailImpressions?: number | null;
+  /**
+   * Click-through rate on thumbnails (0..1) in period (Analytics API)
+   * @nullable
+   */
+  thumbnailCtr?: number | null;
+  /**
+   * Subscribers gained in period (Analytics API)
+   * @nullable
+   */
+  subscribersGained?: number | null;
+  /**
+   * Subscribers lost in period (Analytics API)
+   * @nullable
+   */
+  subscribersLost?: number | null;
+  /**
+   * Views accumulated within the period (Analytics API)
+   * @nullable
+   */
+  viewsInPeriod?: number | null;
+  /**
+   * Likes within the period (Analytics API)
+   * @nullable
+   */
+  likesInPeriod?: number | null;
+  /**
+   * Comments within the period (Analytics API)
+   * @nullable
+   */
+  commentsInPeriod?: number | null;
+  /**
+   * Shares within the period (Analytics API)
+   * @nullable
+   */
+  sharesInPeriod?: number | null;
 }

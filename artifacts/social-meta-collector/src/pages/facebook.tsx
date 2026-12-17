@@ -9,8 +9,9 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { PlatformGate, ConnectPlatform, NeedsReconnect, isNotConnected, isNeedsReconnect, needsReconnectReason } from "@/components/connect-platform";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, ThumbsUp, MessageCircle, Share2, TrendingUp, Eye } from "lucide-react";
+import { Users, ThumbsUp, MessageCircle, Share2, TrendingUp } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -20,15 +21,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-function fmt(n?: number) {
+function fmt(n?: number | null) {
   if (n === undefined || n === null) return "—";
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return n.toLocaleString();
 }
 
-export default function FacebookPage() {
-  const { data: page, isLoading: loadingPage } = useGetFacebookPage({
+function FacebookContent() {
+  const { data: page, isLoading: loadingPage, error: primaryError } = useGetFacebookPage({
     query: { queryKey: getGetFacebookPageQueryKey() },
   });
   const { data: postsData, isLoading: loadingPosts } = useListFacebookPosts(
@@ -40,6 +41,9 @@ export default function FacebookPage() {
   });
 
   const isLoading = loadingPage || loadingPosts || loadingAnalytics;
+
+  if (isNotConnected(primaryError)) return <ConnectPlatform platform="facebook" />;
+  if (isNeedsReconnect(primaryError)) return <NeedsReconnect platform="facebook" reason={needsReconnectReason(primaryError)} />;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -56,21 +60,11 @@ export default function FacebookPage() {
             </div>
           ) : page ? (
             <div className="flex items-start gap-4">
-              {page.profilePictureUrl && (
-                <img src={page.profilePictureUrl} alt={page.name} className="w-16 h-16 rounded-full object-cover" />
-              )}
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold">{page.name}</h2>
-                  {page.category && <span className="text-muted-foreground text-sm">{page.category}</span>}
                   <Badge variant="outline">Facebook</Badge>
                 </div>
-                {page.about && (
-                  <p className="text-sm text-muted-foreground mt-1 max-w-2xl line-clamp-2">{page.about}</p>
-                )}
-                {page.talkingAboutCount !== undefined && (
-                  <p className="text-xs text-muted-foreground mt-1">{fmt(page.talkingAboutCount)} people talking about this</p>
-                )}
               </div>
             </div>
           ) : null}
@@ -80,7 +74,6 @@ export default function FacebookPage() {
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: "Page Fans", value: fmt(page?.fanCount), icon: Users },
           { label: "Followers", value: fmt(page?.followersCount), icon: Users },
           { label: "Total Shares", value: fmt(analytics?.totalShares), icon: Share2 },
           { label: "Avg Engagement", value: typeof analytics?.averageEngagementRate === "number" ? `${analytics.averageEngagementRate.toFixed(2)}%` : "—", icon: TrendingUp },
@@ -107,7 +100,6 @@ export default function FacebookPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Message</TableHead>
-                <TableHead className="text-right"><Eye className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><ThumbsUp className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><MessageCircle className="w-3.5 h-3.5 inline" /></TableHead>
                 <TableHead className="text-right"><Share2 className="w-3.5 h-3.5 inline" /></TableHead>
@@ -118,7 +110,7 @@ export default function FacebookPage() {
               {isLoading
                 ? Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i}>
-                      {Array.from({ length: 6 }).map((_, j) => (
+                      {Array.from({ length: 5 }).map((_, j) => (
                         <TableCell key={j}><Skeleton className="h-4 w-full" /></TableCell>
                       ))}
                     </TableRow>
@@ -126,9 +118,8 @@ export default function FacebookPage() {
                 : (postsData?.items ?? []).map((p) => (
                     <TableRow key={p.id}>
                       <TableCell className="font-medium max-w-xs truncate text-sm">
-                        {p.message ? p.message.slice(0, 70) + (p.message.length > 70 ? "..." : "") : p.story ?? "—"}
+                        {p.message ? p.message.slice(0, 70) + (p.message.length > 70 ? "..." : "") : "—"}
                       </TableCell>
-                      <TableCell className="text-right text-sm tabular-nums">{fmt(p.impressions)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.likeCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.commentCount)}</TableCell>
                       <TableCell className="text-right text-sm tabular-nums">{fmt(p.shareCount)}</TableCell>
@@ -142,5 +133,13 @@ export default function FacebookPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function FacebookPage() {
+  return (
+    <PlatformGate platform="facebook">
+      <FacebookContent />
+    </PlatformGate>
   );
 }

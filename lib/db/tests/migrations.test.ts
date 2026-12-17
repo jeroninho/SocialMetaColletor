@@ -9,7 +9,7 @@ import {
   alertRulesTable,
   alertHistoryTable,
   syncSchedulesTable,
-} from "../src/index.js";
+} from "../src/schema/index.js";
 
 // Live-DB migration check. Skipped when DATABASE_URL is unset so the suite
 // still runs on a fresh clone without a Postgres provisioned.

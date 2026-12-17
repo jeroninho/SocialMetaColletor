@@ -9,21 +9,51 @@ export interface HealthStatus {
   status: string;
 }
 
+/**
+ * Health of the connection; null when the platform is not connected.
+ * @nullable
+ */
+export type PlatformAuthStatusStatus =
+  | (typeof PlatformAuthStatusStatus)[keyof typeof PlatformAuthStatusStatus]
+  | null;
+
+export const PlatformAuthStatusStatus = {
+  active: "active",
+  needs_reconnect: "needs_reconnect",
+} as const;
+
 export interface PlatformAuthStatus {
   connected: boolean;
   accountName?: string;
   connectedAt?: string;
-  expiresAt?: string;
-  /** True when the stored credentials are missing required scopes (e.g. yt-analytics.readonly for YouTube) and the user must re-authorize. */
+  /** @nullable */
+  expiresAt?: string | null;
+  /** True when status is needs_reconnect or the stored grant is missing required scopes (e.g. yt-analytics.readonly for YouTube); the user must re-authorize. */
   needsReconnect?: boolean;
   /** List of OAuth scopes that are required but missing from the stored grant. */
   missingScopes?: string[];
+  /** True when the platform's OAuth app has credentials (admin panel or .env; GA4 inherits YouTube's). */
+  configured: boolean;
+  /**
+   * Health of the connection; null when the platform is not connected.
+   * @nullable
+   */
+  status: PlatformAuthStatusStatus;
+  /**
+   * Why the connection needs attention (revoked, refresh_expired, expired, scope_missing); null otherwise.
+   * @nullable
+   */
+  statusReason: string | null;
 }
 
 export interface AuthStatus {
   youtube: PlatformAuthStatus;
   instagram: PlatformAuthStatus;
   facebook: PlatformAuthStatus;
+  tiktok: PlatformAuthStatus;
+  twitter: PlatformAuthStatus;
+  ga4: PlatformAuthStatus;
+  threads: PlatformAuthStatus;
 }
 
 export interface OAuthConnectBody {
@@ -37,10 +67,27 @@ export interface OAuthConnectResponse {
   accountName: string;
 }
 
+export interface DisconnectResponse {
+  success: boolean;
+  message: string;
+  /** True when the grant was revoked at the provider (Google, only when the sibling YouTube/GA4 connection is not connected in the workspace). */
+  revoked: boolean;
+}
+
 export interface SuccessResponse {
   success: boolean;
   message: string;
 }
+
+export type AnalyticsReason =
+  (typeof AnalyticsReason)[keyof typeof AnalyticsReason];
+
+export const AnalyticsReason = {
+  ok: "ok",
+  insufficient_scope: "insufficient_scope",
+  no_signal: "no_signal",
+  upstream_error: "upstream_error",
+} as const;
 
 export interface YoutubeChannel {
   id: string;
@@ -49,32 +96,64 @@ export interface YoutubeChannel {
   subscriberCount: number;
   videoCount: number;
   viewCount: number;
-  thumbnailUrl?: string;
+  /** @nullable */
+  thumbnailUrl?: string | null;
   publishedAt?: string;
+  analyticsReason?: AnalyticsReason;
   /** Whether YouTube Analytics API data is available (requires yt-analytics.readonly scope) */
   analyticsAvailable?: boolean;
   /** Period in days the analytics metrics cover */
   periodDays?: number;
-  /** Total minutes watched in period (Analytics API) */
-  watchTimeMinutes?: number;
-  /** Average view duration in seconds (Analytics API) */
-  averageViewDuration?: number;
-  /** Total thumbnail impressions in period (Analytics API) */
-  thumbnailImpressions?: number;
-  /** Click-through rate on thumbnails (0..1) in period (Analytics API) */
-  thumbnailCtr?: number;
-  /** Subscribers gained in period (Analytics API) */
-  subscribersGained?: number;
-  /** Subscribers lost in period (Analytics API) */
-  subscribersLost?: number;
-  /** Views accumulated within the period (Analytics API) */
-  viewsInPeriod?: number;
-  /** Likes within the period (Analytics API) */
-  likesInPeriod?: number;
-  /** Comments within the period (Analytics API) */
-  commentsInPeriod?: number;
-  /** Shares within the period (Analytics API) */
-  sharesInPeriod?: number;
+  /**
+   * Total minutes watched in period (Analytics API)
+   * @nullable
+   */
+  watchTimeMinutes?: number | null;
+  /**
+   * Average view duration in seconds (Analytics API)
+   * @nullable
+   */
+  averageViewDuration?: number | null;
+  /**
+   * Total thumbnail impressions in period (Analytics API)
+   * @nullable
+   */
+  thumbnailImpressions?: number | null;
+  /**
+   * Click-through rate on thumbnails (0..1) in period (Analytics API)
+   * @nullable
+   */
+  thumbnailCtr?: number | null;
+  /**
+   * Subscribers gained in period (Analytics API)
+   * @nullable
+   */
+  subscribersGained?: number | null;
+  /**
+   * Subscribers lost in period (Analytics API)
+   * @nullable
+   */
+  subscribersLost?: number | null;
+  /**
+   * Views accumulated within the period (Analytics API)
+   * @nullable
+   */
+  viewsInPeriod?: number | null;
+  /**
+   * Likes within the period (Analytics API)
+   * @nullable
+   */
+  likesInPeriod?: number | null;
+  /**
+   * Comments within the period (Analytics API)
+   * @nullable
+   */
+  commentsInPeriod?: number | null;
+  /**
+   * Shares within the period (Analytics API)
+   * @nullable
+   */
+  sharesInPeriod?: number | null;
 }
 
 export interface YoutubeVideo {
@@ -98,36 +177,25 @@ export interface YoutubeVideoList {
 }
 
 export interface InstagramProfile {
-  id: string;
+  platform: string;
   username: string;
-  name?: string;
-  biography?: string;
-  followersCount: number;
-  followingCount: number;
-  mediaCount: number;
-  profilePictureUrl?: string;
-  website?: string;
+  /**
+   * null when unknown (e.g. token without the insights scope)
+   * @nullable
+   */
+  followersCount: number | null;
+  /**
+   * null when unknown
+   * @nullable
+   */
+  mediaCount: number | null;
 }
-
-export type InstagramMediaMediaType =
-  (typeof InstagramMediaMediaType)[keyof typeof InstagramMediaMediaType];
-
-export const InstagramMediaMediaType = {
-  IMAGE: "IMAGE",
-  VIDEO: "VIDEO",
-  CAROUSEL_ALBUM: "CAROUSEL_ALBUM",
-} as const;
 
 export interface InstagramMedia {
   id: string;
   caption?: string;
-  mediaType: InstagramMediaMediaType;
   likeCount: number;
   commentsCount: number;
-  reach?: number;
-  impressions?: number;
-  mediaUrl?: string;
-  thumbnailUrl?: string;
   timestamp?: string;
   platform?: string;
 }
@@ -140,27 +208,17 @@ export interface InstagramMediaList {
 }
 
 export interface FacebookPage {
-  id: string;
+  platform: string;
   name: string;
-  about?: string;
-  category?: string;
-  fanCount: number;
   followersCount: number;
-  talkingAboutCount?: number;
-  websiteUrl?: string;
-  profilePictureUrl?: string;
 }
 
 export interface FacebookPost {
   id: string;
   message?: string;
-  story?: string;
   likeCount: number;
   commentCount: number;
   shareCount: number;
-  reach?: number;
-  impressions?: number;
-  postType?: string;
   createdTime?: string;
   platform?: string;
 }
@@ -177,73 +235,99 @@ export interface TopContentItem {
   title: string;
   views: number;
   likes: number;
-  engagementRate: number;
+  /** @nullable */
+  engagementRate: number | null;
   platform: string;
 }
 
 /**
- * Unified metrics contract that all platforms must satisfy
+ * Unified metrics contract that all platforms must satisfy. A metric is null when the provider did not report it (never 0, never a substitute metric).
  */
 export interface NormalizedPlatformMetrics {
   platform: string;
-  followers: number;
-  totalViews: number;
-  engagementRate: number;
-  reach: number;
-  impressions: number;
-  ctr: number;
-  watchTimeMinutes: number;
-  postsCount: number;
+  /** @nullable */
+  followers: number | null;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  engagementRate: number | null;
+  /** @nullable */
+  reach: number | null;
+  /** @nullable */
+  impressions: number | null;
+  /** @nullable */
+  ctr: number | null;
+  /** @nullable */
+  watchTimeMinutes: number | null;
+  /** @nullable */
+  postsCount: number | null;
   periodDays: number;
   lastUpdated: string;
 }
 
+/**
+ * When `analyticsReason` is `upstream_error` only `platform`, `analyticsAvailable` and `analyticsReason` are present.
+ */
 export interface PlatformAnalytics {
   platform: string;
-  totalContent: number;
-  totalViews: number;
-  totalLikes: number;
-  totalComments: number;
-  totalShares?: number;
-  averageEngagementRate: number;
-  followerCount: number;
-  growthRate?: number;
+  /** @nullable */
+  totalContent?: number | null;
+  /** @nullable */
+  totalViews?: number | null;
+  /** @nullable */
+  totalLikes?: number | null;
+  /** @nullable */
+  totalComments?: number | null;
+  /** @nullable */
+  totalShares?: number | null;
+  /** @nullable */
+  averageEngagementRate?: number | null;
+  /** @nullable */
+  followerCount?: number | null;
+  /** @nullable */
+  growthRate?: number | null;
   topContent?: TopContentItem[];
   normalized?: NormalizedPlatformMetrics;
-  /** Whether real analytics data is available (vs metadata-only or mock) */
-  analyticsAvailable?: boolean;
-  watchTimeMinutes?: number;
-  thumbnailImpressions?: number;
-  thumbnailCtr?: number;
-  subscribersGained?: number;
-  subscribersLost?: number;
+  /** Whether real analytics data is available */
+  analyticsAvailable: boolean;
+  analyticsReason: AnalyticsReason;
+  /** @nullable */
+  watchTimeMinutes?: number | null;
+  /** @nullable */
+  thumbnailImpressions?: number | null;
+  /** @nullable */
+  thumbnailCtr?: number | null;
+  /** @nullable */
+  subscribersGained?: number | null;
+  /** @nullable */
+  subscribersLost?: number | null;
   periodDays?: number;
 }
 
 export interface PlatformBreakdown {
   platform: string;
   connected: boolean;
-  followers: number;
-  content: number;
-  engagementRate: number;
-  totalViews?: number;
-  reach?: number;
-  impressions?: number;
-  watchTimeMinutes?: number;
-  analyticsAvailable?: boolean;
+  analyticsAvailable: boolean;
+  /** null when the platform is not connected in the workspace or the provider call failed */
+  metrics: NormalizedPlatformMetrics | null;
+  /** true when an account is connected but its token can no longer be used; the user must reconnect */
+  needsReconnect?: boolean;
 }
 
 export interface DashboardSummary {
   totalPlatforms: number;
   connectedPlatforms: number;
-  totalFollowers: number;
-  totalContent: number;
-  totalViews: number;
-  totalEngagements: number;
-  averageEngagementRate: number;
+  /** @nullable */
+  totalFollowers: number | null;
+  /** @nullable */
+  totalContent: number | null;
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  totalEngagements: number | null;
+  /** @nullable */
+  averageEngagementRate: number | null;
   platformBreakdown: PlatformBreakdown[];
-  /** Unified normalized metrics across all platforms */
-  normalizedBreakdown?: NormalizedPlatformMetrics[];
   lastSyncAt?: string;
 }
 
@@ -253,10 +337,20 @@ export interface MetadataEntry {
   contentType: string;
   contentId: string;
   title?: string;
-  views: number;
-  likes: number;
-  comments: number;
-  shares?: number;
+  /** @nullable */
+  views: number | null;
+  /** @nullable */
+  likes: number | null;
+  /** @nullable */
+  comments: number | null;
+  /** @nullable */
+  shares?: number | null;
+  /** @nullable */
+  impressions?: number | null;
+  /** @nullable */
+  reach?: number | null;
+  /** @nullable */
+  engagementRate?: number | null;
   collectedAt: string;
 }
 
@@ -267,9 +361,16 @@ export interface RecentMetadataList {
 
 export interface TrendDataPoint {
   date: string;
-  youtube: number;
-  instagram: number;
-  facebook: number;
+  /** @nullable */
+  youtube: number | null;
+  /** @nullable */
+  instagram: number | null;
+  /** @nullable */
+  facebook: number | null;
+  /** @nullable */
+  tiktok: number | null;
+  /** @nullable */
+  twitter: number | null;
 }
 
 export interface EngagementTrends {
@@ -277,11 +378,33 @@ export interface EngagementTrends {
   dataPoints: TrendDataPoint[];
 }
 
+export interface SyncBody {
+  /** Defaults to youtube, instagram and facebook */
+  platforms?: string[];
+}
+
+export type SyncPlatformResultStatus =
+  (typeof SyncPlatformResultStatus)[keyof typeof SyncPlatformResultStatus];
+
+export const SyncPlatformResultStatus = {
+  synced: "synced",
+  not_connected: "not_connected",
+  failed: "failed",
+} as const;
+
+export interface SyncPlatformResult {
+  platform: string;
+  status: SyncPlatformResultStatus;
+  inserted: number;
+  error?: string;
+}
+
+/**
+ * 202 carries `jobId` (queued); 200 carries `results` (ran inline).
+ */
 export interface SyncResponse {
-  success: boolean;
-  message: string;
-  platformsSynced: string[];
-  syncedAt?: string;
+  jobId?: string;
+  results?: SyncPlatformResult[];
 }
 
 export interface FetchMetadataBody {
@@ -345,6 +468,179 @@ export interface FetchHistoryList {
   offset: number;
 }
 
+/**
+ * Standard error body. Includes `not_connected` (with `platform`) and `workspace_not_found`.
+ */
+export interface ApiError {
+  error: string;
+  message?: string;
+  platform?: string;
+}
+
+export type WorkspaceRole = (typeof WorkspaceRole)[keyof typeof WorkspaceRole];
+
+export const WorkspaceRole = {
+  owner: "owner",
+  editor: "editor",
+  viewer: "viewer",
+} as const;
+
+export interface Workspace {
+  id: string;
+  name: string;
+  role: WorkspaceRole;
+}
+
+export interface WorkspaceList {
+  workspaces: Workspace[];
+}
+
+export interface WorkspaceResponse {
+  workspace: Workspace;
+}
+
+export interface WorkspaceNameBody {
+  /**
+   * @minLength 1
+   * @maxLength 80
+   */
+  name: string;
+}
+
+export interface WorkspaceRoleBody {
+  role: WorkspaceRole;
+}
+
+export interface WorkspaceMember {
+  userId: string;
+  nome: string;
+  email: string;
+  role: WorkspaceRole;
+  joinedAt: string;
+}
+
+export interface WorkspaceMemberList {
+  members: WorkspaceMember[];
+}
+
+export type WorkspaceMemberRoleResponseMember = {
+  userId: string;
+  role: WorkspaceRole;
+};
+
+export interface WorkspaceMemberRoleResponse {
+  member: WorkspaceMemberRoleResponseMember;
+}
+
+export type InviteRole = (typeof InviteRole)[keyof typeof InviteRole];
+
+export const InviteRole = {
+  editor: "editor",
+  viewer: "viewer",
+} as const;
+
+export interface InviteBody {
+  role: InviteRole;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  role: InviteRole;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface WorkspaceInviteList {
+  invites: WorkspaceInvite[];
+}
+
+export type CreatedInviteInvite = {
+  id: string;
+  role: InviteRole;
+  expiresAt: string;
+};
+
+export interface CreatedInvite {
+  invite: CreatedInviteInvite;
+  /** Shareable link; the token is only returned here */
+  url: string;
+}
+
+export interface InvitePreview {
+  workspaceName: string;
+  role: InviteRole;
+  expiresAt: string;
+}
+
+export interface AcceptedInvite {
+  workspaceId: string;
+  role: WorkspaceRole;
+  alreadyMember: boolean;
+}
+
+export interface ComparatorPeriod {
+  startDate: string;
+  endDate: string;
+  days: number;
+}
+
+export interface ComparatorDataPoint {
+  date: string;
+  /** @nullable */
+  views: number | null;
+  /** @nullable */
+  likes: number | null;
+  /** @nullable */
+  comments: number | null;
+  /** @nullable */
+  shares: number | null;
+  /** @nullable */
+  engagementRate: number | null;
+}
+
+export interface ComparatorSummary {
+  /** @nullable */
+  totalViews: number | null;
+  /** @nullable */
+  totalLikes: number | null;
+  /** @nullable */
+  totalComments: number | null;
+  /** @nullable */
+  totalShares: number | null;
+  /** @nullable */
+  avgEngagementRate: number | null;
+  /**
+   * Not tracked in collected metadata; null means unknown
+   * @nullable
+   */
+  followers: number | null;
+  /**
+   * Not tracked in collected metadata; null means unknown
+   * @nullable
+   */
+  growthRate: number | null;
+}
+
+export interface ComparatorPlatform {
+  platform: string;
+  period: ComparatorPeriod;
+  summary: ComparatorSummary;
+  dataPoints: ComparatorDataPoint[];
+}
+
+export interface ComparatorResponse {
+  comparison: ComparatorPlatform[];
+  /** Requested platforms that are not connected in the workspace */
+  notConnected: string[];
+  /** Platforms connected in the workspace */
+  availablePlatforms: string[];
+}
+
+/**
+ * Active workspace. The API client sets it automatically from the stored workspace.
+ */
+export type WorkspaceIdParameter = string;
+
 export type ListYoutubeVideosParams = {
   limit?: number;
   offset?: number;
@@ -367,4 +663,13 @@ export type ListRecentMetadataParams = {
 export type ListFetchHistoryParams = {
   limit?: number;
   offset?: number;
+};
+
+export type GetComparatorParams = {
+  /**
+   * Comma-separated platform list
+   */
+  platforms: string;
+  startDate?: string;
+  endDate?: string;
 };

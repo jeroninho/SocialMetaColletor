@@ -66,69 +66,70 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ─── Light Mode — minimal mono ──────────────────────────── */
-:root {
+/* ─── Light Mode — direction C ("um só símbolo") ───────────
+   bg #ffffff · surface #f4f4f4 · ink #111111 · secondary #6b6b6b · accent #1a4be0
+   `.theme-light` re-applies these tokens to a subtree, so the login stays light
+   (direction C) even when the app theme on <html> is dark. */
+:root, .theme-light {
   --button-outline: rgba(0,0,0,.10);
   --badge-outline: rgba(0,0,0,.05);
   --opaque-button-border-intensity: -8;
   --elevate-1: rgba(0,0,0,.025);
   --elevate-2: rgba(0,0,0,.06);
 
-  /* Pure white canvas, near-black ink */
   --background: 0 0% 100%;
-  --foreground: 0 0% 6%;
+  --foreground: 0 0% 6.67%;
 
-  --border: 30 8% 90%;
+  --border: 0 0% 89.8%;
 
   --card: 0 0% 100%;
-  --card-foreground: 0 0% 6%;
-  --card-border: 30 8% 90%;
+  --card-foreground: 0 0% 6.67%;
+  --card-border: 0 0% 89.8%;
 
-  /* Sidebar: cream/off-white to feel editorial */
-  --sidebar: 36 18% 97%;
-  --sidebar-foreground: 0 0% 12%;
-  --sidebar-border: 30 8% 88%;
-  --sidebar-primary: 0 0% 8%;
+  --sidebar: 0 0% 95.69%;
+  --sidebar-foreground: 0 0% 6.67%;
+  --sidebar-border: 0 0% 89.8%;
+  --sidebar-primary: 225.15 79.2% 49.02%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 30 8% 93%;
-  --sidebar-accent-foreground: 0 0% 12%;
-  --sidebar-ring: 0 0% 8%;
+  --sidebar-accent: 0 0% 91%;
+  --sidebar-accent-foreground: 0 0% 6.67%;
+  --sidebar-ring: 225.15 79.2% 49.02%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 0 0% 6%;
-  --popover-border: 30 8% 90%;
+  --popover-foreground: 0 0% 6.67%;
+  --popover-border: 0 0% 89.8%;
 
-  /* Primary: pure near-black */
-  --primary: 0 0% 8%;
+  /* Primary: #1a4be0, ink on it #ffffff */
+  --primary: 225.15 79.2% 49.02%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 36 18% 96%;
-  --secondary-foreground: 0 0% 8%;
+  --secondary: 0 0% 95.69%;
+  --secondary-foreground: 0 0% 6.67%;
 
-  --muted: 36 18% 96%;
-  --muted-foreground: 0 0% 40%;
+  --muted: 0 0% 95.69%;
+  --muted-foreground: 0 0% 41.96%;
 
-  --accent: 36 18% 94%;
-  --accent-foreground: 0 0% 8%;
+  --accent: 0 0% 95.69%;
+  --accent-foreground: 0 0% 6.67%;
 
   --destructive: 0 60% 45%;
   --destructive-foreground: 0 0% 100%;
 
-  --input: 30 8% 90%;
-  --ring: 0 0% 8%;
+  --input: 0 0% 89.8%;
+  --ring: 225.15 79.2% 49.02%;
 
-  /* Chart palette: neutral monochromatic + restrained accent */
-  --chart-1: 0 0% 12%;
-  --chart-2: 0 0% 40%;
-  --chart-3: 0 0% 60%;
-  --chart-4: 28 35% 50%;
+  /* Generic chart palette; platform charts use their own colours in code */
+  --chart-1: 225.15 79.2% 49.02%;
+  --chart-2: 0 0% 6.67%;
+  --chart-3: 0 0% 41.96%;
+  --chart-4: 0 0% 62%;
   --chart-5: 210 18% 45%;
 
-  --app-font-sans: 'Inter', sans-serif;
-  --app-font-heading: 'Fraunces', 'Space Grotesk', Georgia, serif;
-  --app-font-serif: 'Fraunces', Georgia, serif;
-  --app-font-mono: 'JetBrains Mono', Menlo, monospace;
-  --radius: 0.375rem;
+  --app-font-sans: 'Schibsted Grotesk', system-ui, sans-serif;
+  --app-font-heading: var(--app-font-sans);
+  --app-font-serif: var(--app-font-sans);
+  --app-font-mono: ui-monospace, Menlo, Consolas, monospace;
+  --radius: 0.5rem;
 
   /* Hairline shadows — almost imperceptible */
   --shadow-2xs: 0 0 0 1px rgba(0,0,0,0.04);
@@ -147,7 +148,10 @@
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 }
 
-/* ─── Dark Mode — refined neutral ────────────────────────── */
+/* ─── Dark Mode — direction C ────────────────────────────────
+   bg #111111 · surface #1c1c1c · ink #ffffff · accent #5b7fff
+   (#1a4be0 lightened for AA: 5.33:1 on #111111, 4.81:1 on #1c1c1c;
+   text on the accent is #111111, 5.33:1) */
 .dark {
   --button-outline: rgba(255,255,255,.10);
   --badge-outline: rgba(255,255,255,.05);
@@ -155,50 +159,50 @@
   --elevate-1: rgba(255,255,255,.04);
   --elevate-2: rgba(255,255,255,.08);
 
-  --background: 0 0% 7%;
-  --foreground: 0 0% 92%;
+  --background: 0 0% 6.67%;
+  --foreground: 0 0% 100%;
 
-  --border: 0 0% 18%;
+  --border: 0 0% 18.04%;
 
-  --card: 0 0% 9%;
-  --card-foreground: 0 0% 92%;
-  --card-border: 0 0% 18%;
+  --card: 0 0% 10.98%;
+  --card-foreground: 0 0% 100%;
+  --card-border: 0 0% 18.04%;
 
-  --sidebar: 0 0% 6%;
-  --sidebar-foreground: 0 0% 88%;
-  --sidebar-border: 0 0% 14%;
-  --sidebar-primary: 0 0% 92%;
-  --sidebar-primary-foreground: 0 0% 8%;
-  --sidebar-accent: 0 0% 12%;
-  --sidebar-accent-foreground: 0 0% 88%;
-  --sidebar-ring: 0 0% 92%;
+  --sidebar: 0 0% 10.98%;
+  --sidebar-foreground: 0 0% 100%;
+  --sidebar-border: 0 0% 18.04%;
+  --sidebar-primary: 226.83 100% 67.84%;
+  --sidebar-primary-foreground: 0 0% 6.67%;
+  --sidebar-accent: 0 0% 14.12%;
+  --sidebar-accent-foreground: 0 0% 100%;
+  --sidebar-ring: 226.83 100% 67.84%;
 
-  --popover: 0 0% 10%;
-  --popover-foreground: 0 0% 92%;
-  --popover-border: 0 0% 18%;
+  --popover: 0 0% 10.98%;
+  --popover-foreground: 0 0% 100%;
+  --popover-border: 0 0% 18.04%;
 
-  --primary: 0 0% 96%;
-  --primary-foreground: 0 0% 8%;
+  --primary: 226.83 100% 67.84%;
+  --primary-foreground: 0 0% 6.67%;
 
-  --secondary: 0 0% 12%;
-  --secondary-foreground: 0 0% 88%;
+  --secondary: 0 0% 14.12%;
+  --secondary-foreground: 0 0% 100%;
 
-  --muted: 0 0% 12%;
-  --muted-foreground: 0 0% 58%;
+  --muted: 0 0% 14.12%;
+  --muted-foreground: 0 0% 62.75%;
 
-  --accent: 0 0% 14%;
-  --accent-foreground: 0 0% 88%;
+  --accent: 0 0% 14.12%;
+  --accent-foreground: 0 0% 100%;
 
-  --destructive: 0 60% 50%;
-  --destructive-foreground: 0 0% 100%;
+  --destructive: 0 72% 65%; /* 5.2:1 as text on card, 5.8:1 with #111 tinta */
+  --destructive-foreground: 0 0% 6.67%;
 
-  --input: 0 0% 16%;
-  --ring: 0 0% 92%;
+  --input: 0 0% 18.04%;
+  --ring: 226.83 100% 67.84%;
 
-  --chart-1: 0 0% 88%;
-  --chart-2: 0 0% 62%;
-  --chart-3: 0 0% 42%;
-  --chart-4: 28 30% 60%;
+  --chart-1: 226.83 100% 67.84%;
+  --chart-2: 0 0% 100%;
+  --chart-3: 0 0% 62.75%;
+  --chart-4: 0 0% 42%;
   --chart-5: 210 18% 60%;
 }
 
@@ -209,13 +213,12 @@
   }
 
   html {
-    @apply scroll-smooth;
+    @apply motion-safe:scroll-smooth;
     font-size: 15px;
   }
 
   body {
     @apply font-sans antialiased bg-background text-foreground;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     line-height: 1.55;
@@ -225,26 +228,26 @@
   h1 {
     font-family: var(--app-font-heading);
     font-size: clamp(2rem, 5vw, 3.5rem);
-    font-weight: 400;
-    letter-spacing: -0.035em;
-    line-height: 1.05;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
   }
   h2 {
     font-family: var(--app-font-heading);
     font-size: clamp(1.5rem, 3.5vw, 2.25rem);
-    font-weight: 400;
-    letter-spacing: -0.03em;
-    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
   }
   h3 {
     font-family: var(--app-font-sans);
     font-size: 1.0625rem;
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: -0.01em;
   }
   h4, h5, h6 {
     font-family: var(--app-font-sans);
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: -0.005em;
   }
 
@@ -257,6 +260,10 @@
   }
   [data-slot="card"]:hover {
     border-color: hsl(var(--foreground) / 0.18);
+  }
+
+  pre, code, kbd, samp {
+    font-family: var(--app-font-mono);
   }
 
   .tabular-nums {
@@ -279,47 +286,52 @@
 
   .font-heading {
     font-family: var(--app-font-heading);
-    font-weight: 400;
-    letter-spacing: -0.025em;
+    font-weight: 600;
+    letter-spacing: -0.015em;
   }
 
-  .font-display {
-    font-family: var(--app-font-heading);
-    font-weight: 400;
-    letter-spacing: -0.04em;
+  /* Display style — landing and login only */
+  .display, .font-display {
+    font-family: var(--app-font-sans);
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    line-height: 0.88;
     font-style: normal;
   }
 
-  /* Eyebrow label — small caps style */
-  .eyebrow {
-    font-family: var(--app-font-sans);
-    font-size: 0.75rem;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: hsl(var(--muted-foreground));
+  /* The "—" motif: horizontal bar, fully rounded ends, flat blue */
+  .motif {
+    display: inline-block;
+    border-radius: 9999px;
+    background: hsl(var(--primary));
   }
 
-  /* Primary button — solid near-black */
+  /* Primary button — flat accent pill */
   .btn-primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
     padding: 0.75rem 1.25rem;
-    border-radius: 999px;
-    background: hsl(var(--foreground));
-    color: hsl(var(--background));
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
     font-family: var(--app-font-sans);
-    font-size: 0.9375rem;
+    font-size: 16px;
     font-weight: 500;
-    border: 1px solid hsl(var(--foreground));
+    border: 1px solid hsl(var(--primary));
     cursor: pointer;
     transition: background-color 0.2s ease, transform 0.15s ease;
     text-decoration: none;
   }
-  .btn-primary:hover { background: hsl(var(--foreground) / 0.88); border-color: hsl(var(--foreground) / 0.88); }
+  .btn-primary:hover { background: hsl(var(--primary) / 0.88); border-color: hsl(var(--primary) / 0.88); }
   .btn-primary:active { transform: scale(0.985); }
+  /* Focus ring only on keyboard focus: ink on light grounds, white on dark
+     ones (a dark container sets --btn-focus: #fff). */
+  .btn-primary:focus-visible {
+    outline: 2px solid var(--btn-focus, hsl(var(--foreground)));
+    outline-offset: 3px;
+  }
   .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
   /* Outline button — hairline */
@@ -350,9 +362,6 @@
   .text-alert   { color: #B23A30; }
   .bg-success   { background-color: #2F7D5B; }
   .bg-alert     { background-color: #B23A30; }
-
-  .bg-cream { background-color: hsl(var(--sidebar)); }
-  .bg-ink   { background-color: hsl(var(--foreground)); }
 
   /* Legacy no-op kept so untouched dashboard cards don't break */
   .card-static { /* intentionally empty */ }
@@ -388,33 +397,6 @@
   }
   .icon-enter { animation: spin-once 0.3s ease-out forwards; }
 
-  /* Skeleton shimmer */
-  @keyframes shimmer {
-    0%   { background-position: -200% 0; }
-    100% { background-position:  200% 0; }
-  }
-  .skeleton-shimmer {
-    background: linear-gradient(
-      90deg,
-      hsl(var(--muted)) 25%,
-      hsl(var(--muted-foreground) / 0.10) 50%,
-      hsl(var(--muted)) 75%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.8s ease-in-out infinite;
-  }
-
-  /* Mobile sidebar overlay */
-  .sidebar-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.35);
-    z-index: 40;
-    backdrop-filter: blur(2px);
-    animation: fadeIn 0.2s ease;
-  }
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-
   /* Chart scrollable on mobile */
   .chart-scroll-mobile {
     overflow-x: auto;
@@ -430,36 +412,4 @@
   .platform-youtube   { color: #1A1A1A; }
   .platform-instagram { color: #1A1A1A; }
   .platform-facebook  { color: #1A1A1A; }
-
-  /* Subtle reveal on scroll for landing */
-  [data-reveal] {
-    opacity: 0;
-    transform: translateY(12px);
-    transition: opacity 0.6s ease, transform 0.6s ease;
-  }
-
-  /* Sidebar nav item — minimalist */
-  .nav-item {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 0.75rem;
-    border-radius: 6px;
-    font-family: var(--app-font-sans);
-    font-size: 0.875rem;
-    font-weight: 400;
-    color: hsl(var(--sidebar-foreground) / 0.65);
-    cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
-    text-decoration: none;
-  }
-  .nav-item:hover {
-    background: hsl(var(--sidebar-foreground) / 0.05);
-    color: hsl(var(--sidebar-foreground));
-  }
-  .nav-item.active {
-    background: hsl(var(--sidebar-foreground) / 0.08);
-    color: hsl(var(--sidebar-foreground));
-    font-weight: 500;
-  }
 }
